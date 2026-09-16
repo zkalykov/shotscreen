@@ -13,7 +13,8 @@ if [ ! -x "$VENV/bin/python" ]; then
   "$VENV/bin/pip" install --quiet --upgrade pip
 fi
 
-if ! "$VENV/bin/python" -c "import shotscreen" 2>/dev/null; then
+# (re)install when the package or one of its libraries is missing
+if ! "$VENV/bin/python" -c "import shotscreen, PySide6, PIL, Quartz, Vision, anthropic, google.genai" 2>/dev/null; then
   echo "Installing shotscreen (one-time, ~1 min)..."
   "$VENV/bin/pip" install --quiet -e "$DIR"
 fi

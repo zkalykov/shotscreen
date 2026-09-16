@@ -6,7 +6,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QLoggingCategory, Qt
+from PySide6.QtGui import QFont
 from PySide6.QtWidgets import QApplication, QFrame, QMainWindow, QStackedWidget, QWidget
 
 from . import pieces
@@ -169,6 +170,10 @@ class MainWindow(QMainWindow):
 
 def run(cfg: Config | None = None) -> int:
     cfg = cfg or Config()
+    # Qt's Markdown renderer asks for a "Monospace" family the Mac lacks; point
+    # it at Menlo, and keep the font-alias notice off the terminal.
+    QLoggingCategory.setFilterRules("qt.qpa.fonts=false")
+    QFont.insertSubstitution("Monospace", "Menlo")
     app = QApplication.instance() or QApplication(sys.argv)
     app.setApplicationName("shotscreen")
     app.setApplicationDisplayName("shotscreen")
