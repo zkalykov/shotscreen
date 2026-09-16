@@ -253,7 +253,7 @@ def claude_markdown(path: Path, ocr_text: str, api_key: str | None = None,
         system=CLAUDE_SYSTEM,
         output_config={"effort": "medium"},
         betas=["server-side-fallback-2026-07-01"],
-        extra_body={"fallbacks": "default"},
+        fallbacks="default",
         messages=[{"role": "user", "content": user}],
     ) as stream:
         msg = stream.get_final_message()

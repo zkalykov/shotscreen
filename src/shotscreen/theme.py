@@ -130,7 +130,7 @@ def build_qss(t: dict) -> str:
     QLabel#status {{ font-size: 13px; color: {t['ink3']}; }}
     QLabel#filename {{ font-size: 13px; color: {t['ink2']}; }}
     QPlainTextEdit#preview {{ background: {t['shell']}; border-radius: 12px; border: none; padding: 12px;
-        font-family: "SF Mono", Menlo, monospace; font-size: 12px; color: {t['ink2']}; }}
+        font-family: Menlo, monospace; font-size: 12px; color: {t['ink2']}; }}
     QFrame#canvasframe {{ border-radius: 12px; background: rgb(28,28,30); border: none; }}
 
     /* quiet scrollbars */

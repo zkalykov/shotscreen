@@ -89,7 +89,7 @@ class SettingsPage(Page):
         s = Sheet(self.win, "Claude API key")
         src = self.cfg.api_key_source
         if src == "env":
-            s.add(Card("key", "Using ANTHROPIC_API_KEY from your shell", "It wins over a saved key while it is set."))
+            s.add(Card("key", "Key from your shell", "ANTHROPIC_API_KEY is set; it wins over a saved key while it is."))
         field = Field("sk-ant-…", password=True)
         s.add(field)
 
