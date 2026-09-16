@@ -7,7 +7,7 @@ import subprocess
 from datetime import date, datetime
 from pathlib import Path
 
-from PySide6.QtCore import QSize, QThread, QTimer
+from PySide6.QtCore import QThread, QTimer
 from PySide6.QtWidgets import QWidget
 
 
@@ -25,14 +25,13 @@ from .capture import PERMISSION_STEPS, PERMISSION_URL, Listener
 from .crop import images_in, list_folders
 from .pieces import Card, Empty, Group, Hero, Page, Row, Sheet, button, hbox, label, vbox
 from .sheets import ChoiceSheet, OutputSheet, home_path, reveal
-from .thumbs import ThumbGrid
 
 SPEEDS = [
     {"key": 0.3, "icon": "clock", "label": "Quick", "sub": "0.30 s between the two taps"},
     {"key": 0.4, "icon": "clock", "label": "Normal", "sub": "0.40 s between the two taps"},
     {"key": 0.6, "icon": "clock", "label": "Relaxed", "sub": "0.60 s between the two taps"},
 ]
-SHOWN = 6     # the latest captures shown as thumbnails
+SHOWN = 8     # the latest captures listed; the rest are a click away in the Finder
 
 
 class CapturePage(Page):
@@ -52,7 +51,7 @@ class CapturePage(Page):
         g.add(Row("info", "Input Monitoring permission", "System Settings", on_click=self.open_permission, external=True))
         self.col.addWidget(g)
 
-        # what was captured: a header line, then the latest shots as pictures
+        # what was captured: a header line, then the latest shots as a list
         self.recent = QWidget()
         rl = vbox(self.recent, spacing=12)
         head = hbox(spacing=8)
@@ -66,9 +65,8 @@ class CapturePage(Page):
         head.addWidget(self.finder_btn)
         head.addWidget(self.open_btn)
         rl.addLayout(head)
-        self.grid = ThumbGrid(QSize(176, 110), columns=3)
-        self.grid.picked.connect(lambda i: reveal(self.shown[i]) if i < len(self.shown) else None)
-        rl.addWidget(self.grid)
+        self.list = Group()
+        rl.addWidget(self.list)
         self.empty = Empty("camera", "Nothing captured yet",
                            "Start listening, then double-tap the Option key anywhere.", pad=(0, 24, 0, 8))
         rl.addWidget(self.empty)
@@ -186,8 +184,20 @@ class CapturePage(Page):
         n = len(files)
         self.recent_sub.setText(f"{n} capture{'' if n == 1 else 's'}" if n else "")
         self.shown = files[:SHOWN]
-        self.grid.set_files(self.shown, [datetime.fromtimestamp(p.stat().st_mtime).strftime("%-I:%M %p") for p in self.shown])
-        self.grid.setVisible(bool(self.shown))
+        while self.list.l.count():
+            item = self.list.l.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
+        for p in self.shown:
+            when = datetime.fromtimestamp(p.stat().st_mtime).strftime("%-I:%M:%S %p")
+            row = Row("photo", when, on_click=lambda q=p: reveal(q), external=True)
+            row.set_value(p.name)
+            row.setToolTip("Show in Finder")
+            self.list.add(row)
+        if n > SHOWN:
+            more = Row("folder", f"{n - SHOWN} more in the folder", on_click=self.show_recent_folder, external=True)
+            self.list.add(more)
+        self.list.setVisible(bool(self.shown))
         self.empty.setVisible(not self.shown)
         self.open_btn.setVisible(bool(self.shown))
         self.finder_btn.setVisible(bool(self.shown))

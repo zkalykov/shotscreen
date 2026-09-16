@@ -104,9 +104,9 @@ shotscreen ocr shot.png --engine gemini-api -o ~/Desktop/notes
 ## Capture
 
 **Capture → Start listening**, then double-tap Option anywhere. The shot goes
-to `screenshot pics/<today>/` with the shutter sound. The page shows today's
-captures as thumbnails (click one to see it in the Finder; **Open in Crop**
-takes the folder to the Crop tool), plus the double-tap speed and the folder.
+to `screenshot pics/<today>/` with the shutter sound. The page lists today's
+captures by time (click one to see it in the Finder; **Open in Crop** takes
+the folder to the Crop tool), plus the double-tap speed and the folder.
 Headless, no window:
 
 ```sh

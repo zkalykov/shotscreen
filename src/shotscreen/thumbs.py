@@ -1,6 +1,6 @@
 """Thumbnails, loaded only when they are needed and only once.
 
-A strip or grid asks its worker for the tiles that are on screen; the worker
+The strip asks its worker for the tiles that are on screen; the worker
 decodes them off the UI thread, cache first: every thumbnail is kept as a
 small JPEG under ~/Library/Caches/shotscreen/thumbs, so a folder seen before
 costs almost nothing to show again."""
@@ -265,53 +265,3 @@ class ThumbStrip(QWidget, _Loads):
     def set_marks(self, marked: set[int]):
         for i, t in enumerate(self.tiles):
             t.set_state(marked=(i in marked))
-
-
-class ThumbCard(QWidget):
-    """A tile with a caption under it (a capture and its time)."""
-    clicked = Signal()
-
-    def __init__(self, size: QSize, caption: str):
-        super().__init__()
-        l = vbox(self, spacing=6)
-        self.tile = ThumbTile(size, radius=10)
-        self.tile.clicked.connect(self.clicked)
-        l.addWidget(self.tile)
-        self.caption = label(caption, "cardsub")
-        l.addWidget(self.caption)
-        self.setFixedWidth(size.width())
-
-
-class ThumbGrid(QWidget, _Loads):
-    """Captioned cards in rows of `columns`; loaded when the grid is shown."""
-    picked = Signal(int)
-
-    def __init__(self, tile: QSize, columns: int = 3, gap: int = 10):
-        super().__init__()
-        from PySide6.QtWidgets import QGridLayout
-        self._init_loads(tile)
-        self.columns = tile and columns
-        self.grid = QGridLayout(self)
-        self.grid.setSpacing(gap)
-        self.grid.setContentsMargins(0, 0, 0, 0)
-        self.cards: list[ThumbCard] = []
-
-    def _tiles(self):
-        return [c.tile for c in self.cards]
-
-    def set_files(self, files: list[Path], captions: list[str]):
-        for c in self.cards:
-            c.deleteLater()
-        self.cards = []
-        for i, (f, cap) in enumerate(zip(files, captions)):
-            c = ThumbCard(self.tile_size, cap)
-            c.clicked.connect(lambda i=i: self.picked.emit(i))
-            self.grid.addWidget(c, i // self.columns, i % self.columns)
-            self.cards.append(c)
-        self._reset_loads(files)
-        if self.isVisible():
-            self._want(range(len(self.cards)))
-
-    def showEvent(self, e):
-        super().showEvent(e)
-        self._want(range(len(self.cards)))
