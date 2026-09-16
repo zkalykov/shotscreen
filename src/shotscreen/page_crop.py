@@ -215,7 +215,7 @@ class CropPage(Page):
             size = f"{box[2] - box[0]}×{box[3] - box[1]} px" if box else "too small"
         n = len(self.files)
         if self.mode == "same":
-            self.status.setText(f"Crop {size}" if rect else "Drag a rectangle on the image to set the crop.")
+            self.status.setText(f"Crop {size}" if rect else "Drag a rectangle to set the crop.")
         else:
             k = sum(1 for f in self.files if self.rects.get(f))
             self.status.setText(f"{size + ' · ' if size else ''}set on {k} of {n}" if k
