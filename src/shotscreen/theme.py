@@ -1,6 +1,6 @@
-"""The look. Dark is the default and is drawn with Vela's palette: a #252525
-ground, #2a2a2a cards, soft #323232 insets, off-white ink, one teal-green
-accent for the primary action and a pink for "working" states. Light is the
+"""The look. Dark is the default and is drawn with Vela's greys: a #252525
+ground, #2a2a2a cards, soft #323232 insets, off-white ink, one blue accent
+for the primary action and a pink for "working" states. Light is the
 same system in speedlist's greys. The crop canvas keeps its own dark ground
 whatever the theme; its selection is drawn in the accent."""
 
@@ -13,8 +13,8 @@ LIGHT = dict(
     border="#e9e9ec", border2="#f1f1f4", borderstrong="#dcdce0",
     text="#0b0b0d", ink2="#3c3c43", ink3="#71717a", ink4="#a1a1aa", ink5="#c7c7cd",
     onink="#ffffff",
-    accent="#3f9687", accenthover="#368577", accentdim="#a9d3cb", onaccent="#ffffff",
-    accentink="#2f8375", pink="#de4479", pinksoft="#fdeef3",
+    accent="#2563eb", accenthover="#1d4ed8", accentdim="#bfd3fb", onaccent="#ffffff",
+    accentink="#1d4ed8", pink="#de4479", pinksoft="#fdeef3",
     danger="#de4479", dangersoft="#fdeef3",
     dim="rgba(0,0,0,0.35)",
 )
@@ -25,8 +25,8 @@ DARK = dict(
     border="#3a3a3a", border2="#333333", borderstrong="#4a4a4a",
     text="#f1f1f1", ink2="#d2d2d2", ink3="#9a9a9a", ink4="#797979", ink5="#595959",
     onink="#1c1c1c",
-    accent="#3f9687", accenthover="#48a898", accentdim="#2f4e48", onaccent="#f1f7f6",
-    accentink="#4bb19f", pink="#de4479", pinksoft="rgba(222,68,121,0.16)",
+    accent="#3b82f6", accenthover="#4b8ef8", accentdim="#27406b", onaccent="#ffffff",
+    accentink="#60a5fa", pink="#de4479", pinksoft="rgba(222,68,121,0.16)",
     danger="#de4479", dangersoft="rgba(222,68,121,0.16)",
     dim="rgba(0,0,0,0.55)",
 )

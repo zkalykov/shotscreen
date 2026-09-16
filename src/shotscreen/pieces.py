@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Callable
 
-from PySide6.QtCore import QEvent, QEventLoop, QObject, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QEventLoop, QObject, QRect, QSize, Qt, Signal
 from PySide6.QtWidgets import (
     QAbstractScrollArea, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton,
     QScrollArea, QSizePolicy, QVBoxLayout, QWidget,
@@ -55,6 +55,49 @@ def label(text: str = "", name: str | None = None, align=None) -> QLabel:
 def elide(w: QLabel, text: str, width: int = 300, mode=Qt.ElideMiddle):
     w.setText(w.fontMetrics().elidedText(text, mode, width))
     w.setToolTip(text if len(text) > 32 else "")
+
+
+class WrapLabel(QLabel):
+    """A word-wrapped label whose height, once pinned to a width, is measured
+    with the font metrics and reported through every size query, so layouts
+    never guess it short."""
+
+    def __init__(self, text: str = "", name: str | None = None):
+        super().__init__(text)
+        if name:
+            self.setObjectName(name)
+        self.setWordWrap(True)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self._pinned: QSize | None = None
+
+    def pin(self, width: int):
+        m = self.contentsMargins()
+        text_w = max(width - m.left() - m.right(), 20)
+        h = self.fontMetrics().boundingRect(QRect(0, 0, text_w, 100000), Qt.TextWordWrap, self.text()).height()
+        self._pinned = QSize(width, h + m.top() + m.bottom())
+        self.setFixedSize(self._pinned)
+        self.updateGeometry()
+
+    def setText(self, text: str):
+        super().setText(text)
+        if self._pinned:
+            self.pin(self._pinned.width())
+
+    def sizeHint(self):
+        return self._pinned or super().sizeHint()
+
+    def minimumSizeHint(self):
+        return self._pinned or super().minimumSizeHint()
+
+    def heightForWidth(self, w: int) -> int:
+        return self._pinned.height() if self._pinned else super().heightForWidth(w)
+
+
+def pin_wrapped(w: QLabel, width: int):
+    if isinstance(w, WrapLabel):
+        w.pin(width)
+    else:
+        w.setFixedWidth(width)
 
 
 class IconLabel(QLabel):
@@ -250,11 +293,9 @@ class Row(Clickable):
         elide(self.value, text, 320)
 
 
-class Note(QLabel):
+class Note(WrapLabel):
     def __init__(self, text: str):
-        super().__init__(text)
-        self.setObjectName("note")
-        self.setWordWrap(True)
+        super().__init__(text, "note")
         self.setContentsMargins(4, 8, 4, 0)
 
 
@@ -314,8 +355,7 @@ class Card(Clickable):
         col.addStretch(1)
         self.title = label(title, "cardtitle")
         col.addWidget(self.title)
-        self.sub = label(sub, "cardsub")
-        self.sub.setWordWrap(True)
+        self.sub = WrapLabel(sub, "cardsub")
         col.addWidget(self.sub)
         col.addStretch(1)
         self.sub.setVisible(bool(sub))
@@ -342,8 +382,9 @@ class Card(Clickable):
         right += max(0, self.right_box.count() - 1) * self.right_box.spacing()
         avail = card_width - 32 - 36 - 16 - (right + 16 if right else 0)
         avail = max(avail, 60)
-        for w in (self.title, self.sub):
-            w.setFixedWidth(avail)
+        self.title.setFixedWidth(avail)
+        if self.sub.text():
+            self.sub.pin(avail)
         full = self.title.property("full") or self.title.text()
         self.title.setProperty("full", full)
         self.title.setText(self.title.fontMetrics().elidedText(full, Qt.ElideRight, avail))
@@ -482,7 +523,7 @@ class Sheet(QWidget):
         for card in self.inner.findChildren(Card):
             card.fit(width)
         for note in self.inner.findChildren(Note):
-            note.setFixedWidth(width)
+            pin_wrapped(note, width)
         h = lay.totalHeightForWidth(width) if lay.hasHeightForWidth() else lay.totalSizeHint().height()
         self.inner.setFixedHeight(max(h, 1))
         return h
@@ -493,12 +534,17 @@ class Sheet(QWidget):
         max_h = int(area.height() * 0.85)
         head_h = 20 + 30 + 20 + 20 + 2            # padding, title line, gap, padding, border
         inner_w = self.frame.width() - 40 - 2
+        avail_h = max_h - head_h
         body_h = self._size_body(inner_w)
-        if body_h > max_h - head_h:               # taller than fits: a scrollbar, and room for it
+        # The scroll area's height is set by hand: Qt caps a scroll area's own
+        # size hint at about 24 text lines, which silently cut tall sheets.
+        if body_h > avail_h:                      # taller than fits: a scrollbar, and room for it
             self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOn)
-            body_h = self._size_body(inner_w - 8)
+            self._size_body(inner_w - 8)
+            self.scroll.setFixedHeight(avail_h)
         else:
             self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+            self.scroll.setFixedHeight(body_h)
         self.frame.setMaximumHeight(max_h)
         self.frame.adjustSize()
         self.frame.move((area.width() - self.frame.width()) // 2,
