@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 
 from PySide6.QtCore import QLoggingCategory, Qt
-from PySide6.QtGui import QAction, QFont, QIcon
+from PySide6.QtGui import QAction, QFont, QIcon, QKeySequence, QShortcut
 from PySide6.QtWidgets import QApplication, QFrame, QMainWindow, QMenu, QStackedWidget, QSystemTrayIcon, QWidget
 
 from . import icons, pieces
@@ -23,13 +23,26 @@ from .theme import build_qss, tokens_for
 SOCKET = f"shotscreen-{os.getuid()}"
 
 
+NAV_ICONS = {"crop": "crop", "text": "document", "capture": "camera", "settings": "sliders"}
+SIDE_WIDE, SIDE_NARROW = 260, 64
+
+
 class NavRow(Clickable):
-    def __init__(self, text: str, on_click):
+    def __init__(self, text: str, icon: str, on_click):
         super().__init__("nav")
         self.setFixedHeight(36)
-        l = hbox(self, margins=(12, 0, 12, 0))
-        l.addWidget(label(text, "navlabel"))
+        self.l = hbox(self, spacing=10, margins=(10, 0, 12, 0))
+        self.icon = IconLabel(icon, 20, "ink2")
+        self.label = label(text, "navlabel")
+        self.l.addWidget(self.icon)
+        self.l.addWidget(self.label, 1)
+        self.text = text
         self.clicked.connect(on_click)
+
+    def set_compact(self, compact: bool):
+        self.label.setVisible(not compact)
+        self.l.setContentsMargins(10, 0, 10, 0) if compact else self.l.setContentsMargins(10, 0, 12, 0)
+        self.setToolTip(self.text if compact else "")
 
     def set_on(self, on: bool):
         self.setProperty("on", "true" if on else "false")
@@ -51,42 +64,47 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(root)
         rl = hbox(root)
 
-        # --- sidebar ---
-        side = QWidget(objectName="sidebar")
-        side.setFixedWidth(260)
-        sl = vbox(side, spacing=1, margins=(16, 20, 16, 16))
-        brand = hbox(spacing=8, margins=(12, 0, 12, 14))
+        # --- sidebar: labels, or icons only when collapsed ---
+        self.side = QWidget(objectName="sidebar")
+        self.sl = vbox(self.side, spacing=1, margins=(16, 20, 16, 16))
+        brand = hbox(spacing=8, margins=(10, 0, 12, 14))
         brand.addWidget(IconLabel("option", 20, stroke=2.2))
-        b = label("shotscreen", "brand")
-        b.setStyleSheet("padding-left: 0;")
-        brand.addWidget(b)
+        self.brand_lbl = label("shotscreen", "brand")
+        self.brand_lbl.setStyleSheet("padding-left: 0;")
+        brand.addWidget(self.brand_lbl)
         brand.addStretch(1)
-        sl.addLayout(brand)
+        self.sl.addLayout(brand)
         self.nav: dict[str, NavRow] = {}
-        sl.addWidget(label("Tools", "navgroup"))
+        self.captions = [label("Tools", "navgroup")]
+        self.sl.addWidget(self.captions[0])
         for key, text in self.PAGES[:3]:
-            self.nav[key] = NavRow(text, lambda k=key: self.navigate(k))
-            sl.addWidget(self.nav[key])
-        sl.addWidget(label("Settings", "navgroup"))
-        self.nav["settings"] = NavRow("General", lambda: self.navigate("settings"))
-        sl.addWidget(self.nav["settings"])
-        sl.addStretch(1)
+            self.nav[key] = NavRow(text, NAV_ICONS[key], lambda k=key: self.navigate(k))
+            self.sl.addWidget(self.nav[key])
+        self.captions.append(label("Settings", "navgroup"))
+        self.sl.addWidget(self.captions[1])
+        self.nav["settings"] = NavRow("General", NAV_ICONS["settings"], lambda: self.navigate("settings"))
+        self.sl.addWidget(self.nav["settings"])
+        self.sl.addStretch(1)
         line = QFrame(objectName="sideline")
-        sl.addWidget(line)
-        sl.addSpacing(12)
+        self.sl.addWidget(line)
+        self.sl.addSpacing(12)
         self.lib_row = Clickable("nav")
         self.lib_row.setFixedHeight(48)
-        ll = hbox(self.lib_row, spacing=12, margins=(12, 0, 12, 0))
+        ll = hbox(self.lib_row, spacing=12, margins=(10, 0, 12, 0))
         ll.addWidget(IconLabel("folder", 20))
-        col = vbox(spacing=0)
+        self.lib_col = QWidget()
+        col = vbox(self.lib_col, spacing=0)
         self.lib_name = label("", "sidename")
         self.lib_sub = label("", "sidesub")
         col.addWidget(self.lib_name)
         col.addWidget(self.lib_sub)
-        ll.addLayout(col, 1)
+        ll.addWidget(self.lib_col, 1)
         self.lib_row.clicked.connect(lambda: self.navigate("settings"))
-        sl.addWidget(self.lib_row)
-        rl.addWidget(side)
+        self.sl.addWidget(self.lib_row)
+        rl.addWidget(self.side)
+        self.set_sidebar(bool(self.cfg.get("sidebar_collapsed")))
+        sc = QShortcut(QKeySequence("Ctrl+\\"), self)          # ⌘\ on the Mac
+        sc.activated.connect(self.toggle_sidebar)
 
         # --- the page card ---
         card = QFrame(objectName="card")
@@ -120,7 +138,29 @@ class MainWindow(QMainWindow):
                 from .page_settings import SettingsPage as P
             self.pages[key] = P(self)
             self.stack.addWidget(self.pages[key])
+            # the sidebar toggle sits before every page's title
+            tog = pieces.button("", "ghost", size="sm", icon="columns", on_click=self.toggle_sidebar)
+            tog.setFixedWidth(32)
+            tog.setToolTip("Show or hide the sidebar (⌘\\)")
+            self.pages[key].add_leading(tog)
         return self.pages[key]
+
+    # --- the sidebar, wide or icons only ---
+    def set_sidebar(self, collapsed: bool):
+        self.collapsed = collapsed
+        self.side.setFixedWidth(SIDE_NARROW if collapsed else SIDE_WIDE)
+        self.sl.setContentsMargins(12, 20, 12, 16) if collapsed else self.sl.setContentsMargins(16, 20, 16, 16)
+        self.brand_lbl.setVisible(not collapsed)
+        for c in self.captions:
+            c.setVisible(not collapsed)
+        for row in self.nav.values():
+            row.set_compact(collapsed)
+        self.lib_col.setVisible(not collapsed)
+        self.lib_row.setToolTip(str(self.cfg.library) if collapsed else "")
+
+    def toggle_sidebar(self):
+        self.set_sidebar(not self.collapsed)
+        self.cfg.set("sidebar_collapsed", self.collapsed)
 
     # --- theme ---
     def apply_theme(self):

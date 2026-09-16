@@ -75,6 +75,15 @@ class CropPage(Page):
         bar.addSpacing(8)
         bar.addWidget(self.status)
         bar.addStretch(1)
+        # zoom: −, the scale (click = fit), +
+        self.zoom_out_btn = button("−", "ghost", size="sm", on_click=self.canvas.zoom_out)
+        self.zoom_lbl = button("Fit", "ghost", size="sm", on_click=self.canvas.zoom_fit)
+        self.zoom_lbl.setToolTip("Back to fit · double-click the image for 1:1 · pinch or ⌘-scroll to zoom")
+        self.zoom_in_btn = button("+", "ghost", size="sm", on_click=self.canvas.zoom_in)
+        for b in (self.zoom_out_btn, self.zoom_lbl, self.zoom_in_btn):
+            bar.addWidget(b)
+        self.canvas.zoomChanged.connect(self._zoom_changed)
+        bar.addSpacing(12)
         bar.addWidget(self.prev_btn)
         bar.addWidget(self.name)
         bar.addWidget(self.next_btn)
@@ -223,6 +232,11 @@ class CropPage(Page):
             self.rects[self.current] = self.canvas.norm_rect
             self.refresh_marks()
         self.refresh_status()
+
+    def _zoom_changed(self, scale: float):
+        fit = self.canvas.zoom <= 1.0
+        self.zoom_lbl.setText("Fit" if fit else f"{scale * 100:.0f}%")
+        self.zoom_out_btn.setEnabled(not fit)
 
     def refresh_status(self):
         if not self.files:

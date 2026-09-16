@@ -9,7 +9,8 @@ shotscreen
 ```
 
 `shotscreen` opens the app: **Crop**, **Text**, **Capture** and **Settings**,
-one page each, with a sidebar. Closing the window keeps shotscreen in the
+one page each, with a sidebar (the button before a page's title, or ⌘\,
+folds it to icons). Closing the window keeps shotscreen in the
 menu bar (the ⌥ icon), so the next `shotscreen`, or a click on the icon,
 shows it at once; Quit is in that menu, or ⌘Q with the window in front.
 No install? `uvx --from git+https://github.com/zkalykov/shotscreen shotscreen`.
@@ -31,6 +32,8 @@ a `screenshot pics/` inside):
 
 1. **Folder** → pick a day (filter by name, by date, sort) or browse to any folder.
 2. Drag a rectangle on the image; drag inside to move it, a corner to resize.
+   Pinch or ⌘-scroll to zoom around the pointer, scroll to pan, double-click
+   for 1:1 and back to fit; − / Fit / + sit in the bottom bar.
 3. **Mode**
    * *Same crop*: one rectangle for every image you apply it to.
    * *One by one*: a rectangle per image. **Next** keeps it and moves on

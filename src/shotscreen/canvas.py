@@ -1,39 +1,48 @@
-"""The crop canvas: the image scaled to fit on a dark ground; drag a
-rectangle to set the crop. The selection is held as fractions of the image,
-so it persists across images and window sizes. Drag inside the selection to
-move it; drag a corner to resize."""
+"""The crop canvas: the image on a dark ground, fitted to the view or zoomed.
+Drag a rectangle to set the crop; drag inside it to move it, a corner to
+resize. Pinch or ⌘-scroll zooms around the pointer, plain scroll pans when
+zoomed in, double-click switches between fit and 1:1; ⌥-drag pans too. The
+selection is held as fractions of the image, so it survives zoom, other
+images and window sizes. `interactive=False` makes a plain viewer."""
 
 from __future__ import annotations
 
-from PySide6.QtCore import QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import QWidget
 
 from .theme import CANVAS_BG, CANVAS_SEL
 
-HANDLE = 8  # px, corner grab zone
+HANDLE = 8       # px, corner grab zone
+ZOOM_MAX = 8.0   # relative to "fit"
 
 
 class ImageCanvas(QWidget):
     selectionChanged = Signal()
+    zoomChanged = Signal(float)   # the scale relative to 1:1 pixels
 
     def __init__(self, interactive: bool = True):
         super().__init__()
         self.interactive = interactive
         self.setMinimumSize(240, 200)
-        self.setMouseTracking(interactive)
+        self.setMouseTracking(True)
         self.setCursor(Qt.CrossCursor if interactive else Qt.ArrowCursor)
+        self.grabGesture(Qt.PinchGesture)
         self._pixmap: QPixmap | None = None
         self._disp = QRectF()
-        self._drag = None          # ("new", anchor) | ("move", start, rect) | ("corner", which, anchor)
+        self._drag = None          # ("new", anchor) | ("move", start, rect) | ("corner", anchor) | ("pan", start, pan)
         self.norm_rect = None      # (fx0, fy0, fx1, fy1) or None
         self.empty_text = "No image"
+        self.zoom = 1.0            # 1.0 = the image fitted to the view
+        self.pan = QPointF(0, 0)   # px offset of the image from centred
 
     # --- data ---
     def set_image(self, path) -> None:
         img = QImage(str(path)) if path else QImage()
         self._pixmap = None if img.isNull() else QPixmap.fromImage(img)
+        self._clamp_pan()
         self.update()
+        self.zoomChanged.emit(self.scale())
 
     @property
     def has_image(self) -> bool:
@@ -50,16 +59,75 @@ class ImageCanvas(QWidget):
     def clear_selection(self) -> None:
         self.set_rect(None)
 
+    # --- zoom ---
+    def _fit_scale(self) -> float:
+        if not self._pixmap:
+            return 1.0
+        return min((self.width() - 2) / self._pixmap.width(), (self.height() - 2) / self._pixmap.height())
+
+    def scale(self) -> float:
+        """Screen pixels per image pixel."""
+        return self._fit_scale() * self.zoom
+
+    def set_zoom(self, zoom: float, at: QPointF | None = None) -> None:
+        """Zoom, keeping the image point under `at` (a widget position) still."""
+        if not self._pixmap:
+            return
+        zoom = max(1.0, min(ZOOM_MAX, zoom))
+        if at is None:
+            at = QPointF(self.width() / 2, self.height() / 2)
+        self._recompute_disp()
+        frac = self._to_frac(at)          # what is under the pointer now
+        self.zoom = zoom
+        self._recompute_disp_unclamped()
+        d = self._disp
+        # move the image so that frac lands back under the pointer
+        want = QPointF(d.x() + frac[0] * d.width(), d.y() + frac[1] * d.height())
+        self.pan += at - want
+        self._clamp_pan()
+        self.update()
+        self.zoomChanged.emit(self.scale())
+
+    def zoom_in(self):
+        self.set_zoom(self.zoom * 1.25)
+
+    def zoom_out(self):
+        self.set_zoom(self.zoom / 1.25)
+
+    def zoom_fit(self):
+        self.zoom = 1.0
+        self.pan = QPointF(0, 0)
+        self.update()
+        self.zoomChanged.emit(self.scale())
+
+    def zoom_actual(self, at: QPointF | None = None):
+        """1:1 image pixels (or fit, when the image is smaller than the view)."""
+        fit = self._fit_scale()
+        self.set_zoom(1.0 / fit if fit < 1.0 else 1.0, at)
+
     # --- geometry ---
-    def _recompute_disp(self):
+    def _recompute_disp_unclamped(self):
         if not self._pixmap:
             self._disp = QRectF()
             return
-        w, h = self.width() - 2, self.height() - 2
-        pw, ph = self._pixmap.width(), self._pixmap.height()
-        scale = min(w / pw, h / ph)
-        dw, dh = pw * scale, ph * scale
-        self._disp = QRectF(1 + (w - dw) / 2, 1 + (h - dh) / 2, dw, dh)
+        s = self.scale()
+        dw, dh = self._pixmap.width() * s, self._pixmap.height() * s
+        self._disp = QRectF((self.width() - dw) / 2 + self.pan.x(), (self.height() - dh) / 2 + self.pan.y(), dw, dh)
+
+    def _clamp_pan(self):
+        """No empty gap on a side the image could fill."""
+        if not self._pixmap:
+            return
+        s = self.scale()
+        dw, dh = self._pixmap.width() * s, self._pixmap.height() * s
+        w, h = self.width(), self.height()
+        px = 0.0 if dw <= w else max(-(dw - w) / 2, min((dw - w) / 2, self.pan.x()))
+        py = 0.0 if dh <= h else max(-(dh - h) / 2, min((dh - h) / 2, self.pan.y()))
+        self.pan = QPointF(px, py)
+
+    def _recompute_disp(self):
+        self._clamp_pan()
+        self._recompute_disp_unclamped()
 
     def _to_frac(self, pos: QPointF, clamp=True):
         d = self._disp
@@ -109,7 +177,7 @@ class ImageCanvas(QWidget):
             p.drawText(self.rect(), Qt.AlignCenter, self.empty_text)
             return
         self._recompute_disp()
-        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        p.setRenderHint(QPainter.SmoothPixmapTransform, self.scale() < 1.0)
         p.drawPixmap(self._disp, self._pixmap, QRectF(self._pixmap.rect()))
         sel = self._sel_widget_rect()
         if sel and sel.width() > 2 and sel.height() > 2:
@@ -123,11 +191,49 @@ class ImageCanvas(QWidget):
             for c in (sel.topLeft(), sel.topRight(), sel.bottomLeft(), sel.bottomRight()):
                 p.drawEllipse(c, 4, 4)
 
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._clamp_pan()
+        self.zoomChanged.emit(self.scale())
+
+    # --- zoom gestures ---
+    def event(self, e):
+        if e.type() == QEvent.NativeGesture and e.gestureType() == Qt.ZoomNativeGesture and self._pixmap:
+            self.set_zoom(self.zoom * (1.0 + e.value()), e.position())
+            return True
+        return super().event(e)
+
+    def wheelEvent(self, e):
+        if not self._pixmap:
+            return
+        if e.modifiers() & (Qt.ControlModifier | Qt.MetaModifier):
+            steps = e.angleDelta().y() / 120.0
+            self.set_zoom(self.zoom * (1.1 ** steps), e.position())
+        elif self.zoom > 1.0:
+            d = e.pixelDelta() if not e.pixelDelta().isNull() else e.angleDelta() / 2
+            self.pan += QPointF(d.x(), d.y())
+            self._clamp_pan()
+            self.update()
+        e.accept()
+
+    def mouseDoubleClickEvent(self, e):
+        if self._pixmap and e.button() == Qt.LeftButton:
+            if self.zoom > 1.0:
+                self.zoom_fit()
+            else:
+                self.zoom_actual(e.position())
+
     # --- mouse ---
     def mousePressEvent(self, e):
-        if not self.interactive or not self._pixmap or e.button() != Qt.LeftButton:
+        if not self._pixmap or e.button() != Qt.LeftButton:
             return
         pos = e.position()
+        pan_drag = (not self.interactive) or bool(e.modifiers() & Qt.AltModifier)
+        if pan_drag:
+            if self.zoom > 1.0:
+                self._drag = ("pan", pos, QPointF(self.pan))
+                self.setCursor(Qt.ClosedHandCursor)
+            return
         corner = self._corner_at(pos)
         sel = self._sel_widget_rect()
         if corner:
@@ -145,10 +251,11 @@ class ImageCanvas(QWidget):
         self.update()
 
     def mouseMoveEvent(self, e):
-        if not self.interactive:
-            return
         pos = e.position()
         if self._drag is None:
+            if not self.interactive:
+                self.setCursor(Qt.OpenHandCursor if self.zoom > 1.0 else Qt.ArrowCursor)
+                return
             corner = self._corner_at(pos)
             sel = self._sel_widget_rect()
             if corner in ("tl", "br"):
@@ -161,6 +268,12 @@ class ImageCanvas(QWidget):
                 self.setCursor(Qt.CrossCursor)
             return
         kind = self._drag[0]
+        if kind == "pan":
+            start, pan0 = self._drag[1], self._drag[2]
+            self.pan = pan0 + (pos - start)
+            self._clamp_pan()
+            self.update()
+            return
         f = self._to_frac(pos)
         if kind in ("new", "corner"):
             ax, ay = self._drag[1]
@@ -176,6 +289,10 @@ class ImageCanvas(QWidget):
         self.update()
 
     def mouseReleaseEvent(self, _):
+        if self._drag and self._drag[0] == "pan":
+            self._drag = None
+            self.setCursor(Qt.OpenHandCursor if not self.interactive else Qt.CrossCursor)
+            return
         if self._drag and self._drag[0] == "new" and self.norm_rect:
             fx0, fy0, fx1, fy1 = self.norm_rect
             if fx1 - fx0 < 0.005 or fy1 - fy0 < 0.005:   # a click, not a drag

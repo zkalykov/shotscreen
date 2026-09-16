@@ -211,6 +211,8 @@ class Page(QWidget):
         self.titleline = QFrame(objectName="titleline")
         self.titleline.setFixedHeight(60)
         tl = hbox(self.titleline, spacing=12, margins=(24, 0, 24, 0))
+        self.leading = hbox(spacing=8)
+        tl.addLayout(self.leading)
         self.title = label(title, "title")
         self.count = label("", "count")
         tl.addWidget(self.title)
@@ -242,6 +244,10 @@ class Page(QWidget):
 
     def add_action(self, w: QWidget):
         self.actions.addWidget(w)
+        return w
+
+    def add_leading(self, w: QWidget):
+        self.leading.addWidget(w)
         return w
 
     def set_count(self, text):

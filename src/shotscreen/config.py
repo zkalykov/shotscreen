@@ -31,6 +31,7 @@ DEFAULTS = {
     "claude_model": "claude-opus-5",
     "gemini_model": "gemini-3-flash-preview",
     "gemini_api_key": "",
+    "sidebar_collapsed": False,
     "text_view": "both",          # image | both | text
     "text_raw": False,
     "ocr_source": "auto",         # auto | originals | cropped
