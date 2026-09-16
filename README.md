@@ -53,6 +53,10 @@ a `screenshot pics/` inside):
    in one-by-one mode a check marks the images that have their own
    rectangle. ◀ ▶ or the arrow keys also move; Esc clears the rectangle.
 
+The pages follow the disk: delete or add screenshots, crops or Markdown
+files in the Finder and the strip, the counts and the Capture grid update
+on their own about half a second later.
+
 Nothing is decoded until you ask: the page opens with the strip only, an
 image loads when you click its thumbnail (or press Next), and thumbnails
 load only for the tiles in view, cached under ~/Library/Caches/shotscreen

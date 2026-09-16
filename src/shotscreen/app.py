@@ -11,7 +11,7 @@ import os
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QLoggingCategory, Qt
+from PySide6.QtCore import QFileSystemWatcher, QLoggingCategory, Qt, QTimer
 from PySide6.QtGui import QAction, QFont, QIcon, QKeySequence, QShortcut
 from PySide6.QtWidgets import QApplication, QFrame, QMainWindow, QMenu, QStackedWidget, QSystemTrayIcon, QWidget
 
@@ -117,6 +117,14 @@ class MainWindow(QMainWindow):
 
         self.apply_theme()
         self.pages: dict[str, QWidget] = {}
+        # Folders change under the app (a delete in the Finder, a new capture):
+        # watch the ones in play and let the pages reload, a moment later.
+        self.watcher = QFileSystemWatcher(self)
+        self.watcher.directoryChanged.connect(lambda _: self._fs_timer.start())
+        self._fs_timer = QTimer(self)
+        self._fs_timer.setSingleShot(True)
+        self._fs_timer.setInterval(500)
+        self._fs_timer.timeout.connect(self.fs_changed)
         self.refresh_sidebar()
         self.navigate("crop")
         self.tray = self._make_tray()
@@ -181,6 +189,7 @@ class MainWindow(QMainWindow):
         self.stack.setCurrentWidget(page)
         for k, row in self.nav.items():
             row.set_on(k == key)
+        self.rewatch()
 
     # --- cross-page events ---
     def refresh_sidebar(self):
@@ -193,6 +202,29 @@ class MainWindow(QMainWindow):
         for p in self.pages.values():
             if hasattr(p, "library_changed"):
                 p.library_changed()
+        self.rewatch()
+
+    # --- folders changing on disk ---
+    def rewatch(self):
+        """Watch the screenshots root, today's folder, and whatever folders
+        the built pages are showing or writing to."""
+        from datetime import date
+        want = {self.cfg.screenshots_dir, self.cfg.screenshots_dir / date.today().strftime("%Y-%m-%d")}
+        for p in self.pages.values():
+            if hasattr(p, "watch_paths"):
+                want |= set(p.watch_paths())
+        want = {str(p) for p in want if p and Path(p).is_dir()}
+        have = set(self.watcher.directories())
+        if have - want:
+            self.watcher.removePaths(sorted(have - want))
+        if want - have:
+            self.watcher.addPaths(sorted(want - have))
+
+    def fs_changed(self):
+        for p in self.pages.values():
+            if hasattr(p, "fs_changed"):
+                p.fs_changed()
+        self.rewatch()                      # a deleted folder drops out, a new one comes in
 
     def folder_changed(self, folder: Path):
         """A tool picked a folder; the other tool follows (a page not built yet
@@ -202,6 +234,7 @@ class MainWindow(QMainWindow):
             text.set_folder(folder)
         if crop and crop.folder != folder:
             crop.load_folder(folder, remember=False)
+        self.rewatch()
 
     def outputs_changed(self):
         """Crops or captures were written; lists that show them refresh."""
@@ -209,6 +242,7 @@ class MainWindow(QMainWindow):
             self.pages["text"].outputs_changed()
         if "capture" in self.pages:
             self.pages["capture"].refresh_recent()
+        self.rewatch()
 
     # --- the menu bar icon ---
     def _make_tray(self) -> QSystemTrayIcon | None:

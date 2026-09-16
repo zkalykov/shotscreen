@@ -126,6 +126,35 @@ class CropPage(Page):
     def library_changed(self):
         self.refresh()
 
+    def watch_paths(self):
+        return [p for p in (self.folder, self.out_dir) if p]
+
+    def fs_changed(self):
+        """The folder changed on disk: reload it, keeping the image on screen
+        when it is still there. Not while a crop job writes into it."""
+        if not self.folder or self.worker:
+            return
+        if not self.folder.is_dir():                     # the folder itself is gone
+            self.folder, self.files, self.rects, self.opened = None, [], {}, False
+            self.cfg.set("last_folder", "")
+            self.strip.set_files([])
+            self.refresh()
+            return
+        files = images_in(self.folder)
+        if files == self.files:
+            return
+        current = self.current
+        self.files = files
+        self.rects = {f: r for f, r in self.rects.items() if f in files}
+        if not files:
+            self.idx, self.opened = 0, False
+        elif current in files:
+            self.idx = files.index(current)
+        else:
+            self.idx = min(self.idx, len(files) - 1)
+        self.strip.set_files(files)
+        self.refresh()
+
     @property
     def out_dir(self) -> Path | None:
         if not self.folder:

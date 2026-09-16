@@ -125,6 +125,12 @@ class CapturePage(Page):
             self.listener.screenshots_dir = self.cfg.screenshots_dir
         self.refresh()
 
+    def watch_paths(self):
+        return [self.recent_folder] if self.recent_folder else []
+
+    def fs_changed(self):
+        self.refresh_recent()
+
     def refresh(self):
         on = bool(self.listener and self.listener.running)
         self.toggle.setText("Stop" if on else "Start listening")

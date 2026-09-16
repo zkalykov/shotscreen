@@ -208,7 +208,30 @@ class TextPage(Page):
         self.set_folder(self.folder)
 
     def outputs_changed(self):
+        self.fs_changed()
+
+    def watch_paths(self):
+        if not self.folder:
+            return []
+        return [self.folder, output_folder_for(self.folder, self.cfg.screenshots_dir, self.cfg.cropped_dir),
+                self.cfg.text_dir / self.folder.name]
+
+    def fs_changed(self):
+        """The folder, its crops or its Markdown changed on disk: reload,
+        keeping the image on screen when it is still there. Not while a
+        conversion writes into it."""
+        if not self.folder or self.worker:
+            return
+        if not self.folder.is_dir():
+            self.set_folder(None)
+            return
+        current, was_open = self.current, self.opened
         self.set_folder(self.folder)
+        if was_open and current in self.files:
+            self.idx, self.opened = self.files.index(current), True
+        elif was_open and self.files:
+            self.idx, self.opened = min(self.idx, len(self.files) - 1), True
+        self.show_current()
 
     @property
     def current(self) -> Path | None:
