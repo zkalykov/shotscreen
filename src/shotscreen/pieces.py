@@ -395,9 +395,9 @@ class Empty(QWidget):
         l.addSpacing(20)
         l.addWidget(label(title, "emptytitle", Qt.AlignHCenter))
         if sub:
-            s = label(sub, "emptysub", Qt.AlignHCenter)
-            s.setWordWrap(True)
-            s.setMaximumWidth(340)
+            s = WrapLabel(sub, "emptysub")           # measured, so no line is cut off
+            s.setAlignment(Qt.AlignHCenter)
+            s.pin(340)
             l.addSpacing(6)
             l.addWidget(s, 0, Qt.AlignHCenter)
         if action:
