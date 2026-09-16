@@ -1,22 +1,27 @@
-"""Capture: the Option double-tap listener, running inside the app."""
+"""Capture: the Option double-tap listener, running inside the app, and
+what it captured today."""
 
 from __future__ import annotations
 
 import subprocess
+from datetime import date, datetime
 from pathlib import Path
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QSize, QTimer
+from PySide6.QtWidgets import QWidget
 
 from .capture import PERMISSION_STEPS, PERMISSION_URL, Listener
-from .config import IMAGE_EXTS
-from .pieces import Card, Group, Hero, Page, Row, Sheet, button
+from .crop import images_in, list_folders
+from .pieces import Card, Empty, Group, Hero, Page, Row, Sheet, button, hbox, label, vbox
 from .sheets import ChoiceSheet, OutputSheet, home_path, reveal
+from .thumbs import ThumbGrid
 
 SPEEDS = [
     {"key": 0.3, "icon": "clock", "label": "Quick", "sub": "0.30 s between the two taps"},
     {"key": 0.4, "icon": "clock", "label": "Normal", "sub": "0.40 s between the two taps"},
     {"key": 0.6, "icon": "clock", "label": "Relaxed", "sub": "0.60 s between the two taps"},
 ]
+SHOWN = 6     # the latest captures shown as thumbnails
 
 
 class CapturePage(Page):
@@ -36,8 +41,29 @@ class CapturePage(Page):
         g.add(Row("info", "Input Monitoring permission", "System Settings", on_click=self.open_permission, external=True))
         self.col.addWidget(g)
 
-        self.recent = Group()
+        # what was captured: a header line, then the latest shots as pictures
+        self.recent = QWidget()
+        rl = vbox(self.recent, spacing=12)
+        head = hbox(spacing=8)
+        self.recent_title = label("Today", "sectiontitle")
+        self.recent_sub = label("", "sectionsub")
+        head.addWidget(self.recent_title)
+        head.addWidget(self.recent_sub)
+        head.addStretch(1)
+        self.open_btn = button("Open in Crop", "ghost", size="sm", icon="crop", on_click=self.open_in_crop)
+        self.finder_btn = button("Show in Finder", "ghost", size="sm", on_click=self.show_recent_folder)
+        head.addWidget(self.finder_btn)
+        head.addWidget(self.open_btn)
+        rl.addLayout(head)
+        self.grid = ThumbGrid(QSize(176, 110), columns=3)
+        self.grid.picked.connect(lambda i: reveal(self.shown[i]) if i < len(self.shown) else None)
+        rl.addWidget(self.grid)
+        self.empty = Empty("camera", "Nothing captured yet",
+                           "Start listening, then double-tap the Option key anywhere.", pad=(0, 24, 0, 8))
+        rl.addWidget(self.empty)
         self.col.addWidget(self.recent)
+        self.shown: list[Path] = []
+        self.recent_folder: Path | None = None
         self.refresh()
 
     # --- listener ---------------------------------------------------------------
@@ -109,19 +135,33 @@ class CapturePage(Page):
         self.dir_row.set_value(home_path(self.cfg.screenshots_dir))
         self.refresh_recent()
 
+    # --- the latest captures --------------------------------------------------------
     def refresh_recent(self):
-        while self.recent.l.count():
-            item = self.recent.l.takeAt(0)
-            if item.widget():
-                item.widget().deleteLater()
-        root = self.cfg.screenshots_dir
-        files = []
-        if root.is_dir():
-            files = [p for p in root.rglob("*") if p.is_file() and p.suffix.lower() in IMAGE_EXTS
-                     and not p.name.startswith(".")]
-            files.sort(key=lambda p: p.stat().st_mtime, reverse=True)
-        if not files:
-            self.recent.add(Row("photo", "No captures yet", "", plain=True))
-            return
-        for p in files[:5]:
-            self.recent.add(Row("photo", p.name, p.parent.name, on_click=lambda q=p: reveal(q)))
+        today = self.cfg.screenshots_dir / date.today().strftime("%Y-%m-%d")
+        files = images_in(today)
+        if files:
+            self.recent_folder = today
+            self.recent_title.setText("Today")
+        else:
+            folders = list_folders(self.cfg.screenshots_dir)
+            self.recent_folder = folders[0].path if folders else None
+            files = images_in(self.recent_folder) if self.recent_folder else []
+            self.recent_title.setText(f"Latest · {self.recent_folder.name}" if self.recent_folder else "Today")
+        files.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+        n = len(files)
+        self.recent_sub.setText(f"{n} capture{'' if n == 1 else 's'}" if n else "")
+        self.shown = files[:SHOWN]
+        self.grid.set_files(self.shown, [datetime.fromtimestamp(p.stat().st_mtime).strftime("%-I:%M %p") for p in self.shown])
+        self.grid.setVisible(bool(self.shown))
+        self.empty.setVisible(not self.shown)
+        self.open_btn.setVisible(bool(self.shown))
+        self.finder_btn.setVisible(bool(self.shown))
+
+    def open_in_crop(self):
+        if self.recent_folder:
+            self.win.pages["crop"].load_folder(self.recent_folder)
+            self.win.navigate("crop")
+
+    def show_recent_folder(self):
+        if self.recent_folder:
+            reveal(self.recent_folder)

@@ -26,10 +26,10 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_parser("listen", help="capture on Option double-tap without opening a window")
     o = sub.add_parser("ocr", help="turn screenshots into Markdown")
     o.add_argument("images", nargs="+", type=Path, help="image files or a folder of them")
-    o.add_argument("--engine", choices=["vision", "claude-cli", "claude-api"],
+    o.add_argument("--engine", choices=["vision", "claude-cli", "claude-api", "gemini-api"],
                    help="vision (default, on-device) · claude-cli (the claude command, your Claude Code login) "
-                        "· claude-api (your Anthropic API key)")
-    o.add_argument("--model", help="Claude model for the claude engines (default: the one in Settings)")
+                        "· claude-api (your Anthropic API key) · gemini-api (your Gemini API key)")
+    o.add_argument("--model", help="model for the Claude or Gemini engines (default: the one in Settings)")
     o.add_argument("--claude", action="store_true", help=argparse.SUPPRESS)   # old spelling of --engine claude-api
     o.add_argument("-o", "--out", type=Path, help="folder for the .md files (default: <library>/text/<folder>)")
     return p
@@ -59,7 +59,7 @@ def main(argv: list[str] | None = None) -> int:
 
 def _ocr(cfg, args) -> int:
     from .crop import images_in
-    from .ocr import find_claude_cli, image_to_markdown, normalize_engine, write_markdown
+    from .ocr import engine_model, find_claude_cli, image_to_markdown, normalize_engine, write_markdown
 
     files: list[Path] = []
     for p in args.images:
@@ -68,10 +68,11 @@ def _ocr(cfg, args) -> int:
         print("no images found", file=sys.stderr)
         return 1
     engine = normalize_engine(args.engine or ("claude-api" if args.claude else cfg.get("ocr_engine")))
-    model = args.model or cfg.get("claude_model")
-    key = cfg.anthropic_api_key if engine == "claude_api" else None
-    if engine == "claude_api" and not key:
-        print("no API key: set ANTHROPIC_API_KEY or save one in Settings", file=sys.stderr)
+    model = args.model or engine_model(cfg, engine)
+    key = cfg.key_for(engine)
+    if key is None:
+        var = "GEMINI_API_KEY" if engine == "gemini_api" else "ANTHROPIC_API_KEY"
+        print(f"no API key: set {var} or save one in Settings", file=sys.stderr)
         return 1
     if engine == "claude_cli" and not find_claude_cli():
         print("the claude command is not installed; install Claude Code or use --engine claude-api", file=sys.stderr)

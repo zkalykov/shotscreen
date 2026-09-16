@@ -161,6 +161,9 @@ class MainWindow(QMainWindow):
         cap = self.pages.get("capture")
         if cap and cap.listener:
             cap.listener.stop()
+        from .thumbs import ThumbGrid, ThumbStrip
+        for w in self.findChildren(ThumbStrip) + self.findChildren(ThumbGrid):
+            w.stop()
         super().closeEvent(e)
 
 

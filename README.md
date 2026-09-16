@@ -35,45 +35,56 @@ a `screenshot pics/` inside):
      their own rectangle keep it, the others get the one on screen.
 4. **Apply crop** asks which images: *this image*, *this and the rest*,
    *the rest after this*, or *all*. Your last choice is remembered.
-5. ◀ ▶ or the arrow keys move between images; Esc clears the rectangle.
+5. The strip of thumbnails under the image is the way around the folder;
+   in one-by-one mode a check marks the images that have their own
+   rectangle. ◀ ▶ or the arrow keys also move; Esc clears the rectangle.
 
 The rectangle is kept as fractions of the image, so it lands on the same
 relative area of every shot.
 
 ## Text
 
-Pick a folder, pick the **Source** (the crops when they exist, or the
-originals) and the **Engine** (also under Settings):
+The screenshot and its Markdown sit side by side (Image / Both / Text at the
+top; Raw shows the Markdown source). A strip of thumbnails under them is the
+way around the folder; a check marks the ones already converted.
+
+Pick a folder, the **Source** (the crops when they exist, or the originals)
+and what to **Convert with** (also under Settings → Screenshots to text):
 
 * **Apple Vision** (default): the on-device text recognition behind Live
   Text. Free, offline, under a second per shot. shotscreen rebuilds the
   layout into Markdown: paragraphs from the gaps, headings from taller text,
   bullets and nesting from glyphs and indentation, toolbars kept on one line.
-* **Claude, through Claude Code**: the Vision pass first, then the `claude`
-  command reads the image and the OCR text and writes clean Markdown with
-  real structure (tables, code blocks, quotes). Uses your Claude Code login,
-  no API key; about 10 s per shot; the image leaves the Mac.
-* **Claude, through the API**: the same with your own Anthropic API key
-  (Settings → Claude API key, or `ANTHROPIC_API_KEY` in your shell).
+* **Claude Code**: the Vision pass first, then the `claude` command reads the
+  image and the OCR text and writes clean Markdown with real structure
+  (tables, code blocks, quotes). Uses your Claude Code login, no API key;
+  about 10 s per shot; the image leaves the Mac.
+* **Claude API**: the same with your own Anthropic API key
+  (Settings → API key, or `ANTHROPIC_API_KEY` in your shell).
+* **Gemini API**: the same through Google, with a Gemini API key
+  (Settings → API key, or `GEMINI_API_KEY`). The cheapest cloud option.
 
-Both Claude engines use the model chosen under **Settings → Claude model**
-(Opus 5 by default; Sonnet 5 is plenty for screenshots and costs about a
-third; any other model ID can be typed in).
+The cloud engines use the model chosen under **Settings → Model**: Opus 5,
+Sonnet 5 or Haiku 4.5 for Claude (Opus by default; Sonnet is plenty for
+screenshots at about a third of the price), Gemini 3 Flash, 3.8 Flash or 3.1
+Pro for Gemini, or any model ID typed in.
 
 **Convert all** writes one `.md` per image plus a combined file; **Convert
-this one** shows the result in the preview. From the terminal:
+this one** does the image on screen. From the terminal:
 
 ```sh
 shotscreen ocr "screenshot pics/2026-09-16"                       # the engine from Settings
 shotscreen ocr shot.png --engine claude-cli --model claude-sonnet-5
-shotscreen ocr shot.png --engine claude-api -o ~/Desktop/notes
+shotscreen ocr shot.png --engine gemini-api -o ~/Desktop/notes
 ```
 
 ## Capture
 
 **Capture → Start listening**, then double-tap Option anywhere. The shot goes
-to `screenshot pics/<today>/` with the shutter sound. Double-tap speed and
-the folder are on the same page. Headless, no window:
+to `screenshot pics/<today>/` with the shutter sound. The page shows today's
+captures as thumbnails (click one to see it in the Finder; **Open in Crop**
+takes the folder to the Crop tool), plus the double-tap speed and the folder.
+Headless, no window:
 
 ```sh
 shotscreen listen

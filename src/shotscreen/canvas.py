@@ -17,11 +17,12 @@ HANDLE = 8  # px, corner grab zone
 class ImageCanvas(QWidget):
     selectionChanged = Signal()
 
-    def __init__(self):
+    def __init__(self, interactive: bool = True):
         super().__init__()
-        self.setMinimumSize(480, 300)
-        self.setMouseTracking(True)
-        self.setCursor(Qt.CrossCursor)
+        self.interactive = interactive
+        self.setMinimumSize(240, 200)
+        self.setMouseTracking(interactive)
+        self.setCursor(Qt.CrossCursor if interactive else Qt.ArrowCursor)
         self._pixmap: QPixmap | None = None
         self._disp = QRectF()
         self._drag = None          # ("new", anchor) | ("move", start, rect) | ("corner", which, anchor)
@@ -124,7 +125,7 @@ class ImageCanvas(QWidget):
 
     # --- mouse ---
     def mousePressEvent(self, e):
-        if not self._pixmap or e.button() != Qt.LeftButton:
+        if not self.interactive or not self._pixmap or e.button() != Qt.LeftButton:
             return
         pos = e.position()
         corner = self._corner_at(pos)
@@ -144,6 +145,8 @@ class ImageCanvas(QWidget):
         self.update()
 
     def mouseMoveEvent(self, e):
+        if not self.interactive:
+            return
         pos = e.position()
         if self._drag is None:
             corner = self._corner_at(pos)

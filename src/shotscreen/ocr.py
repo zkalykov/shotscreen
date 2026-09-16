@@ -27,7 +27,16 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-ENGINES = ("vision", "claude_cli", "claude_api")
+ENGINES = ("vision", "claude_cli", "claude_api", "gemini_api")
+ENGINE_NAMES = {"vision": "Apple Vision", "claude_cli": "Claude Code", "claude_api": "Claude API", "gemini_api": "Gemini API"}
+ENGINE_ICONS = {"vision": "bolt", "claude_cli": "desktop", "claude_api": "sparkles", "gemini_api": "cloud"}
+# one line that says what each engine means for the person
+ENGINE_BLURBS = {
+    "vision": "Reads the text on this Mac. Free, offline; nothing leaves the Mac.",
+    "claude_cli": "Runs the claude command with your Claude Code login, no key. The image is sent to Anthropic.",
+    "claude_api": "Uses your Anthropic API key, billed per screenshot. The image is sent to Anthropic.",
+    "gemini_api": "Uses your Gemini API key, billed per screenshot. The image is sent to Google.",
+}
 CLAUDE_MODEL = "claude-opus-5"
 MODELS = [
     ("claude-opus-5", "Opus 5", "Best at layout · about $6 per 100 screenshots through the API"),
@@ -37,13 +46,26 @@ MODELS = [
 
 
 def normalize_engine(engine: str | None) -> str:
-    engine = {"claude": "claude_api", "claude-cli": "claude_cli", "claude-api": "claude_api"}.get(engine, engine)
+    engine = {"claude": "claude_api", "claude-cli": "claude_cli", "claude-api": "claude_api",
+              "gemini": "gemini_api", "gemini-api": "gemini_api"}.get(engine, engine)
     return engine if engine in ENGINES else "vision"
 
 
+def engine_model(cfg, engine: str | None = None) -> str | None:
+    """The model the engine uses, from Settings; None for Apple Vision."""
+    engine = normalize_engine(engine or cfg.get("ocr_engine"))
+    if engine == "gemini_api":
+        from .gemini import GEMINI_MODEL
+        return cfg.get("gemini_model") or GEMINI_MODEL
+    if engine == "vision":
+        return None
+    return cfg.get("claude_model") or CLAUDE_MODEL
+
+
 def model_label(model: str | None) -> str:
+    from .gemini import GEMINI_MODELS
     model = model or CLAUDE_MODEL
-    return next((label for mid, label, _ in MODELS if mid == model), model)
+    return next((label for mid, label, _ in MODELS + GEMINI_MODELS if mid == model), model)
 
 
 _vision: bool | None = None
@@ -251,7 +273,7 @@ def vision_markdown(path: Path) -> str:
 
 # --- Claude polish ----------------------------------------------------------
 
-CLAUDE_SYSTEM = (
+SYSTEM_PROMPT = (
     "You turn a screenshot into a Markdown document that reads like the screen "
     "itself. Reproduce every piece of visible text, in reading order, exactly: "
     "same words, numbers, punctuation and casing. Mirror the layout with Markdown: "
@@ -265,10 +287,9 @@ CLAUDE_SYSTEM = (
 )
 
 
-def _image_payload(path: Path, max_edge: int = 1568) -> tuple[str, str]:
-    """PNG bytes, base64, scaled so the long edge is at most max_edge (the API
-    scales anything larger down anyway; this saves upload time)."""
-    import base64
+def _image_bytes(path: Path, max_edge: int = 1568) -> tuple[str, bytes]:
+    """PNG bytes scaled so the long edge is at most max_edge (the APIs scale
+    anything larger down anyway; this saves upload time)."""
     import io
 
     from PIL import Image
@@ -280,7 +301,14 @@ def _image_payload(path: Path, max_edge: int = 1568) -> tuple[str, str]:
             im = im.resize((round(im.width * scale), round(im.height * scale)), Image.LANCZOS)
         buf = io.BytesIO()
         im.save(buf, format="PNG", optimize=True)
-    return "image/png", base64.standard_b64encode(buf.getvalue()).decode("ascii")
+    return "image/png", buf.getvalue()
+
+
+def _image_payload(path: Path) -> tuple[str, str]:
+    import base64
+
+    media, data = _image_bytes(path)
+    return media, base64.standard_b64encode(data).decode("ascii")
 
 
 def _ocr_hint(ocr_text: str) -> str:
@@ -308,7 +336,7 @@ def claude_cli_markdown(path: Path, ocr_text: str, model: str | None = None) -> 
               "Then convert what you see to Markdown." + _ocr_hint(ocr_text))
     cmd = [cli, "-p", "--model", model or CLAUDE_MODEL, "--output-format", "text",
            "--tools", "Read", "--allowedTools", "Read", "--no-session-persistence",
-           "--append-system-prompt", CLAUDE_SYSTEM, prompt]
+           "--append-system-prompt", SYSTEM_PROMPT, prompt]
     env = dict(os.environ)
     env["PATH"] = env.get("PATH", "") + ":" + str(Path.home() / ".local/bin") + ":/opt/homebrew/bin:/usr/local/bin"
     try:
@@ -338,7 +366,7 @@ def claude_markdown(path: Path, ocr_text: str, api_key: str | None = None,
     with client.beta.messages.stream(
         model=model or CLAUDE_MODEL,
         max_tokens=32000,
-        system=CLAUDE_SYSTEM,
+        system=SYSTEM_PROMPT,
         output_config={"effort": "medium"},
         betas=["server-side-fallback-2026-07-01"],
         fallbacks="default",
@@ -363,6 +391,9 @@ def image_to_markdown(path: Path, engine: str = "vision", api_key: str | None = 
         return ocr
     if engine == "claude_cli":
         return claude_cli_markdown(path, ocr, model)
+    if engine == "gemini_api":
+        from .gemini import gemini_markdown
+        return gemini_markdown(path, ocr, api_key, model)
     return claude_markdown(path, ocr, api_key, model)
 
 

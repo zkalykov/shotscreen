@@ -129,8 +129,22 @@ class Button(QPushButton):
         self.setCursor(Qt.PointingHandCursor)
         if size:
             self.setProperty("size", size)
-        self.setFixedHeight({"round": 30, "seg": 28}.get(kind) or {"sm": 32, "lg": 52}.get(size, 36))
+        self._h = {"round": 30, "seg": 28}.get(kind) or {"sm": 32, "lg": 52}.get(size, 36)
+        self.setFixedHeight(self._h)
+        # macOS's native style tells layouts a button is smaller than it is (room
+        # for an Aqua shadow these pills do not have); lay out by the real rect
+        self.setAttribute(Qt.WA_LayoutUsesWidgetRect, True)
+        if kind == "round":
+            self.setFixedWidth(self._h)
         self.retheme()
+
+    def sizeHint(self):
+        s = super().sizeHint()
+        s.setHeight(self._h)
+        return s
+
+    def minimumSizeHint(self):
+        return self.sizeHint()
         if on_click:
             self.clicked.connect(on_click)
 
@@ -306,6 +320,11 @@ class Badge(QLabel):
         self.setFixedHeight(28)
         self.setAlignment(Qt.AlignCenter)
 
+    def sizeHint(self):
+        s = super().sizeHint()
+        s.setHeight(28)
+        return s
+
 
 class Empty(QWidget):
     """The empty state of a list: a disc, a line, a line under it, one action."""
@@ -399,10 +418,19 @@ class Field(QLineEdit):
     def __init__(self, placeholder: str = "", password: bool = False):
         super().__init__()
         self.setObjectName("field")
+        self.setAttribute(Qt.WA_LayoutUsesWidgetRect, True)
         self.setFixedHeight(44)
         self.setPlaceholderText(placeholder)
         if password:
             self.setEchoMode(QLineEdit.Password)
+
+    def sizeHint(self):
+        s = super().sizeHint()
+        s.setHeight(44)
+        return s
+
+    def minimumSizeHint(self):
+        return self.sizeHint()
 
 
 class Search(QWidget):
@@ -414,6 +442,7 @@ class Search(QWidget):
         self.setFixedHeight(36)
         self.edit = QLineEdit(self)
         self.edit.setObjectName("search")
+        self.edit.setAttribute(Qt.WA_LayoutUsesWidgetRect, True)
         self.edit.setPlaceholderText(placeholder)
         self.edit.setClearButtonEnabled(True)
         self.edit.textChanged.connect(self.textChanged)
@@ -424,6 +453,9 @@ class Search(QWidget):
 
     def resizeEvent(self, e):
         self.edit.setGeometry(0, 0, self.width(), 36)
+
+    def sizeHint(self):
+        return QSize(240, 36)
 
     def text(self) -> str:
         return self.edit.text()
@@ -519,12 +551,24 @@ class Sheet(QWidget):
 
     def _size_body(self, width: int) -> int:
         lay = self.inner.layout()
+        self.inner.ensurePolished()
+        for w in self.inner.findChildren(QWidget):
+            w.ensurePolished()               # the stylesheet's fonts, before any text is measured
         self.inner.setFixedWidth(width)
         for card in self.inner.findChildren(Card):
             card.fit(width)
         for note in self.inner.findChildren(Note):
             pin_wrapped(note, width)
-        h = lay.totalHeightForWidth(width) if lay.hasHeightForWidth() else lay.totalSizeHint().height()
+        m = lay.contentsMargins()
+        h, n = m.top() + m.bottom(), 0
+        for i in range(lay.count()):
+            it = lay.itemAt(i)
+            if it.isEmpty():
+                continue
+            hh = it.heightForWidth(width) if it.hasHeightForWidth() else it.sizeHint().height()
+            h += max(hh, it.minimumSize().height())
+            n += 1
+        h += lay.spacing() * max(n - 1, 0)
         self.inner.setFixedHeight(max(h, 1))
         return h
 
@@ -558,6 +602,7 @@ class Sheet(QWidget):
     def open(self) -> int:
         self._place()
         self.show()
+        self._place()                        # once more with everything shown and styled
         self.raise_()
         self.setFocus()
         self.loop.exec()

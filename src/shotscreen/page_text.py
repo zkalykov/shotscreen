@@ -1,18 +1,22 @@
-"""Text: turn a folder of screenshots into Markdown."""
+"""Text: turn a folder of screenshots into Markdown. The screenshot and its
+Markdown sit side by side; a strip of thumbnails under them is the way
+around the folder."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QKeySequence, QShortcut
-from PySide6.QtWidgets import QPlainTextEdit
+from PySide6.QtGui import QFont, QKeySequence, QShortcut
+from PySide6.QtWidgets import QSplitter, QTextEdit, QWidget
 
+from .canvas import ImageCanvas
 from .crop import images_in, output_folder_for
-from .ocr import (find_claude_cli, image_to_markdown, markdown_path_for, model_label, normalize_engine,
-                  vision_available, write_markdown)
-from .pieces import Group, Page, Row, button, hbox, label
+from .ocr import (ENGINE_ICONS, ENGINE_NAMES, engine_model, find_claude_cli, image_to_markdown,
+                  markdown_path_for, model_label, normalize_engine, vision_available, write_markdown)
+from .pieces import Group, Page, Row, Segments, button, elide, hbox, label, vbox
 from .sheets import ChoiceSheet, DoneSheet, FolderSheet, OutputSheet, engine_sheet, home_path
+from .thumbs import ThumbStrip
 from .worker import Worker
 
 
@@ -42,8 +46,6 @@ SOURCES = [
     {"key": "originals", "icon": "photo", "label": "Originals", "sub": "The screenshots as captured."},
     {"key": "cropped", "icon": "crop", "label": "Cropped", "sub": "Only the crops in cropped pics/."},
 ]
-ENGINE_NAMES = {"vision": "Apple Vision", "claude_cli": "Claude Code", "claude_api": "Claude API"}
-ENGINE_ICONS = {"vision": "bolt", "claude_cli": "sparkles", "claude_api": "key"}
 
 
 class TextPage(Page):
@@ -55,31 +57,56 @@ class TextPage(Page):
         self.idx = 0
         self.worker: Worker | None = None
 
+        # title line: the view switch, then the one primary action
+        self.view = Segments([("Image", "image"), ("Both", "both"), ("Text", "text")],
+                             self.cfg.get("text_view") if self.cfg.get("text_view") in ("image", "both", "text") else "both")
+        self.view.changed.connect(self.set_view)
+        self.add_action(self.view)
         self.all_btn = self.add_action(button("Convert all", "primary", icon="document", on_click=self.convert_all))
 
         g = Group()
         self.folder_row = g.add(Row("folder", "Folder", "Choose…", on_click=self.choose_folder))
         self.source_row = g.add(Row("photo", "Source", "", on_click=self.choose_source))
-        self.engine_row = g.add(Row("bolt", "Engine", "", on_click=self.choose_engine))
+        self.engine_row = g.add(Row("bolt", "Convert with", "", on_click=self.choose_engine))
         self.out_row = g.add(Row("tray", "Output", "", on_click=self.show_output))
         self.col.addWidget(g)
 
-        self.preview = QPlainTextEdit()
+        # the screenshot at the left, its Markdown at the right
+        self.split = QSplitter(Qt.Horizontal)
+        self.split.setChildrenCollapsible(False)
+        self.image = ImageCanvas(interactive=False)
+        self.image.empty_text = "Choose a folder to begin"
+        self.split.addWidget(self.image)
+        pane = QWidget()
+        pl = vbox(pane)
+        self.preview = QTextEdit()
         self.preview.setObjectName("preview")
         self.preview.setReadOnly(True)
-        self.preview.setPlaceholderText("The Markdown of the current image shows here once it is converted.")
-        self.col.addWidget(self.preview, 1)
+        self.preview.setPlaceholderText("Not converted yet. Press Convert this one, or Convert all.")
+        pl.addWidget(self.preview)
+        self.split.addWidget(pane)
+        self.split.setStretchFactor(0, 1)
+        self.split.setStretchFactor(1, 1)
+        self.col.addWidget(self.split, 1)
+
+        self.strip = ThumbStrip(60)
+        self.strip.picked.connect(self.jump)
+        self.col.addWidget(self.strip)
 
         bar = hbox(spacing=8)
+        self.one_btn = button("Convert this one", "btn", size="sm", on_click=self.convert_current)
+        self.raw_btn = button("Raw", "ghost", size="sm", on_click=self.toggle_raw)
+        self.raw_btn.setCheckable(True)
+        self.raw_btn.setChecked(bool(self.cfg.get("text_raw")))
+        self.raw_btn.setToolTip("Show the Markdown source instead of the rendered text")
+        self.status = label("", "status")
         self.prev_btn = button("Prev", "ghost", size="sm", icon="chevron-left", on_click=lambda: self.go(-1))
         self.next_btn = button("Next", "ghost", size="sm", on_click=lambda: self.go(1))
         self.next_btn.setLayoutDirection(Qt.RightToLeft)
         self.next_btn.set_icon("chevron-right")
         self.name = label("", "filename")
-        self.status = label("", "status")
-        self.one_btn = button("Convert this one", "btn", size="sm", on_click=self.convert_current)
-        # the action and the status at the left; Prev · name · Next at the right
         bar.addWidget(self.one_btn)
+        bar.addWidget(self.raw_btn)
         bar.addSpacing(8)
         bar.addWidget(self.status)
         bar.addStretch(1)
@@ -93,6 +120,7 @@ class TextPage(Page):
             sc.setContext(Qt.WidgetWithChildrenShortcut)
             sc.activated.connect(fn)
 
+        self.set_view(self.view.value, save=False)
         last = self.cfg.get("last_folder")
         self.set_folder(Path(last) if last and Path(last).is_dir() else None)
 
@@ -102,12 +130,22 @@ class TextPage(Page):
         return normalize_engine(self.cfg.get("ocr_engine"))
 
     @property
-    def model(self) -> str:
-        return self.cfg.get("claude_model")
+    def model(self) -> str | None:
+        return engine_model(self.cfg, self.engine)
 
     @property
     def source(self) -> str:
         return self.cfg.get("ocr_source") if self.cfg.get("ocr_source") in ("auto", "originals", "cropped") else "auto"
+
+    def set_view(self, mode: str, save: bool = True):
+        self.image.setVisible(mode in ("image", "both"))
+        self.split.widget(1).setVisible(mode in ("text", "both"))
+        if save:
+            self.cfg.set("text_view", mode)
+
+    def toggle_raw(self):
+        self.cfg.set("text_raw", self.raw_btn.isChecked())
+        self.show_current()
 
     def choose_folder(self):
         s = FolderSheet(self.win, self.cfg.screenshots_dir, self.folder)
@@ -125,8 +163,9 @@ class TextPage(Page):
     def choose_engine(self):
         if engine_sheet(self.win, self.cfg):
             self.refresh()
-            if self.engine == "claude_api" and not self.cfg.anthropic_api_key:
-                self.win.navigate("settings")       # the key lives there
+            if self.cfg.key_for(self.engine) is None:
+                self.win.pages["settings"].key_sheet(self.engine)   # the key lives there
+                self.refresh()
 
     def show_output(self):
         if self.folder:
@@ -146,6 +185,7 @@ class TextPage(Page):
                 self.files, self.using_cropped = crops, True
             else:
                 self.files = images_in(folder)
+        self.strip.set_files(self.files)
         self.refresh()
 
     def library_changed(self):
@@ -166,6 +206,11 @@ class TextPage(Page):
             self.idx = (self.idx + step) % len(self.files)
             self.show_current()
 
+    def jump(self, i: int):
+        if 0 <= i < len(self.files):
+            self.idx = i
+            self.show_current()
+
     def refresh(self):
         has = bool(self.files)
         self.folder_row.set_value(f"{self.folder.name} · {len(self.files)} images" if self.folder else "Choose…")
@@ -180,43 +225,54 @@ class TextPage(Page):
         for b in (self.prev_btn, self.next_btn, self.one_btn, self.all_btn):
             b.setEnabled(has and not self.worker)
         self.set_count(len(self.files) if has else "")
+        if self.folder and not has:
+            self.image.empty_text = "No images in this folder" if self.source != "cropped" else "This folder has no crops yet"
         self.show_current()
 
     def show_current(self):
         if not self.files:
+            self.image.set_image(None)
             self.name.setText("")
             self.preview.setPlainText("")
-            self.status.setText("Pick a folder of screenshots from the row above." if not self.folder
-                                else "No images here." if self.source != "cropped" else "This folder has no crops yet.")
+            self.status.setText("Pick a folder of screenshots from the row above." if not self.folder else "")
+            self.strip.set_marks(set())
             return
         f = self.current
-        self.name.setText(f"{self.idx + 1} / {len(self.files)}   ·   {f.name}")
+        self.image.set_image(f)
+        elide(self.name, f"{self.idx + 1} / {len(self.files)}   ·   {f.name}", 300)
+        self.strip.set_current(self.idx)
+        self.strip.set_marks({i for i, p in enumerate(self.files) if self.md_path(p).exists()})
         md = self.md_path(f)
         if md.exists():
-            self.preview.setPlainText(md.read_text())
-            self.status.setText(f"Saved as {md.name}")
+            self._show_markdown(md.read_text())
+            self.status.setText("Converted")
         else:
             self.preview.setPlainText("")
             self.status.setText("Not converted yet.")
 
+    def _show_markdown(self, md: str):
+        if self.raw_btn.isChecked():
+            self.preview.setFont(QFont("Menlo", 12))
+            self.preview.setPlainText(md)
+        else:
+            self.preview.setFont(QFont())
+            self.preview.setMarkdown(md)
+
     # --- conversion -----------------------------------------------------------
     def _ready(self):
-        """The API key for the API engine, "" for the others, None when the
-        engine cannot run (the reason is put in the status line)."""
+        """The API key the engine needs ("" for none), or None when it cannot
+        run, with the reason in the status line."""
         e = self.engine
         if e == "vision" and not vision_available():
-            self.status.setText("Apple Vision is not available on this Mac. Pick a Claude engine.")
+            self.status.setText("Apple Vision is not available on this Mac. Pick another engine.")
             return None
         if e == "claude_cli" and not find_claude_cli():
-            self.status.setText("The claude command is not installed. Install Claude Code, or use the API engine.")
+            self.status.setText("The claude command is not installed. Install Claude Code, or pick another engine.")
             return None
-        if e == "claude_api":
-            key = self.cfg.anthropic_api_key
-            if not key:
-                self.status.setText("Add an Anthropic API key in Settings, or switch the engine.")
-                return None
-            return key
-        return ""
+        key = self.cfg.key_for(e)
+        if key is None:
+            self.status.setText(f"Add {'a Gemini' if e == 'gemini_api' else 'an Anthropic'} API key in Settings, or pick another engine.")
+        return key
 
     def _start(self, worker: Worker, busy_text: str):
         self.worker = worker
@@ -232,9 +288,10 @@ class TextPage(Page):
         self.refresh()
 
     def _busy_status(self) -> str:
-        return {"vision": "Reading with Apple Vision…",
-                "claude_cli": f"Reading with Vision, then asking Claude Code ({model_label(self.model)})…",
-                "claude_api": f"Reading with Vision, then asking Claude ({model_label(self.model)})…"}[self.engine]
+        e = self.engine
+        if e == "vision":
+            return "Reading with Apple Vision…"
+        return f"Reading with Vision, then asking {ENGINE_NAMES[e]} ({model_label(self.model)})…"
 
     def convert_current(self):
         if not self.files or self.worker:
@@ -244,7 +301,7 @@ class TextPage(Page):
             return
         f = self.current
         w = Worker(convert_one, f, self.engine, key or None, self.md_path(f), self.model)
-        w.finished_ok.connect(lambda md: (self._stop(), self.preview.setPlainText(md)))
+        w.finished_ok.connect(lambda md: (self._stop(), self._show_markdown(md)))
         self.status.setText(self._busy_status())
         self._start(w, "Converting…")
 

@@ -27,8 +27,12 @@ DEFAULTS = {
     "double_tap_seconds": 0.40,
     "theme": "dark",              # light | dark | system
     "crop_mode": "same",          # same | manual
-    "ocr_engine": "vision",       # vision | claude_cli | claude_api
+    "ocr_engine": "vision",       # vision | claude_cli | claude_api | gemini_api
     "claude_model": "claude-opus-5",
+    "gemini_model": "gemini-3-flash-preview",
+    "gemini_api_key": "",
+    "text_view": "both",          # image | both | text
+    "text_raw": False,
     "ocr_source": "auto",         # auto | originals | cropped
     "anthropic_api_key": "",
     "last_folder": "",
@@ -96,3 +100,24 @@ class Config:
         if self.get("anthropic_api_key"):
             return "saved"
         return "none"
+
+    @property
+    def gemini_api_key(self) -> str:
+        """GEMINI_API_KEY (or GOOGLE_API_KEY) from the shell wins; the saved key is the fallback."""
+        return os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") or self.get("gemini_api_key") or ""
+
+    @property
+    def gemini_key_source(self) -> str:
+        if os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"):
+            return "env"
+        if self.get("gemini_api_key"):
+            return "saved"
+        return "none"
+
+    def key_for(self, engine: str) -> str | None:
+        """The API key an engine needs: "" when it needs none, None when it is missing."""
+        if engine == "claude_api":
+            return self.anthropic_api_key or None
+        if engine == "gemini_api":
+            return self.gemini_api_key or None
+        return ""

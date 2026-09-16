@@ -160,25 +160,30 @@ class ChoiceSheet(Sheet):
 
 def engine_sheet(win: QWidget, cfg) -> bool:
     """Pick how screenshots become text. Returns True when the choice changed."""
-    from .ocr import find_claude_cli, model_label, normalize_engine, vision_available
+    from .ocr import ENGINE_ICONS, ENGINE_NAMES, engine_model, find_claude_cli, model_label, normalize_engine, vision_available
 
     vision, cli = vision_available(), bool(find_claude_cli())
-    key = cfg.api_key_source
+    akey, gkey = cfg.api_key_source, cfg.gemini_key_source
+    badge = {"env": "Key from shell", "saved": "Key saved", "none": "Key needed"}
     options = [
-        {"key": "vision", "icon": "bolt", "label": "Apple Vision",
+        {"key": "vision", "icon": ENGINE_ICONS["vision"], "label": ENGINE_NAMES["vision"],
          "sub": "Free, offline, under a second a shot. Words only; shotscreen rebuilds the layout.",
          "right": Badge("On this Mac" if vision else "Not available"), "disabled": not vision},
-        {"key": "claude_cli", "icon": "sparkles", "label": "Claude Code",
+        {"key": "claude_cli", "icon": ENGINE_ICONS["claude_cli"], "label": ENGINE_NAMES["claude_cli"],
          "sub": "The claude command with your login, no API key. About 10 s a shot.",
          "right": Badge("Found" if cli else "Not installed"), "disabled": not cli},
-        {"key": "claude_api", "icon": "key", "label": "Claude API",
+        {"key": "claude_api", "icon": ENGINE_ICONS["claude_api"], "label": ENGINE_NAMES["claude_api"],
          "sub": "Your Anthropic API key, pay per use. About 5 s a shot.",
-         "right": Badge({"env": "Key from shell", "saved": "Key saved", "none": "Key needed"}[key])},
+         "right": Badge(badge[akey])},
+        {"key": "gemini_api", "icon": ENGINE_ICONS["gemini_api"], "label": ENGINE_NAMES["gemini_api"],
+         "sub": "Your Gemini API key, pay per use; the cheapest cloud option. About 5 s a shot.",
+         "right": Badge(badge[gkey])},
     ]
     current = normalize_engine(cfg.get("ocr_engine"))
-    s = ChoiceSheet(win, "Engine", options, current,
-                    f"The Claude engines send the image off the Mac. They run Vision first for the exact words, "
-                    f"then ask Claude for the layout. Model: {model_label(cfg.get('claude_model'))}, set in Settings.",
+    model = engine_model(cfg, current)
+    s = ChoiceSheet(win, "Convert with", options, current,
+                    "The cloud engines send the image off the Mac. They run Apple Vision first for the exact "
+                    "words, then ask the model for the layout." + (f" Model: {model_label(model)}." if model else ""),
                     width=460)
     if not s.open() or s.value == current:
         return False
@@ -187,29 +192,32 @@ def engine_sheet(win: QWidget, cfg) -> bool:
 
 
 class ModelSheet(Sheet):
-    """The Claude model both Claude engines use: three known ones, or any ID."""
+    """The model an engine uses: the known ones for it, or any ID."""
 
-    def __init__(self, win: QWidget, cfg):
+    def __init__(self, win: QWidget, cfg, engine: str):
         super().__init__(win, "Model")
-        from .ocr import MODELS
+        from .gemini import GEMINI_MODELS
+        from .ocr import MODELS, engine_model
         self.cfg = cfg
-        current = cfg.get("claude_model")
+        self.key = "gemini_model" if engine == "gemini_api" else "claude_model"
+        models = GEMINI_MODELS if engine == "gemini_api" else MODELS
+        current = engine_model(cfg, engine)
         known = False
-        for mid, name, sub in MODELS:
+        for mid, name, sub in models:
             on = mid == current
             known = known or on
             self.add(Card("sparkles", name, f"{mid} · {sub}", right=check_glyph() if on else None,
                           on_click=lambda m=mid: self.pick(m), selected=on))
-        self.field = Field("Any other model ID, e.g. claude-opus-4-8")
-        if not known:
+        self.field = Field("Any other model ID")
+        if not known and current:
             self.field.setText(current)
         self.add(self.field)
         self.add(button("Use this model ID", "btn", size="lg", on_click=self.custom))
-        self.add(Note("Costs are rough, per 100 screenshots through the API. Through Claude Code the model "
-                      "counts against your plan instead."))
+        self.add(Note("Costs are rough, per 100 screenshots through the API."
+                      + (" Through Claude Code the model counts against your plan instead." if engine == "claude_cli" else "")))
 
     def pick(self, model: str):
-        self.cfg.set("claude_model", model)
+        self.cfg.set(self.key, model)
         self.accept()
 
     def custom(self):

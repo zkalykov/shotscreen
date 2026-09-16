@@ -10,8 +10,9 @@ from PySide6.QtGui import QKeySequence, QShortcut
 
 from .canvas import ImageCanvas
 from .crop import apply_crops, crop_box_for, images_in, output_folder_for
-from .pieces import Badge, Group, Page, Row, button, hbox, label
+from .pieces import Badge, Group, Page, Row, button, elide, hbox, label
 from .sheets import ChoiceSheet, DoneSheet, FolderSheet, OutputSheet, home_path
+from .thumbs import ThumbStrip
 from .worker import Worker
 
 MODES = [
@@ -55,6 +56,12 @@ class CropPage(Page):
         self.canvas.selectionChanged.connect(self.on_selection)
         self.col.addWidget(self.canvas, 1)
 
+        # every image in the folder, the current one outlined, a check on the
+        # ones that have their own crop (one-by-one mode)
+        self.strip = ThumbStrip(60)
+        self.strip.picked.connect(self.jump)
+        self.col.addWidget(self.strip)
+
         bar = hbox(spacing=8)
         self.prev_btn = button("Prev", "ghost", size="sm", icon="chevron-left", on_click=lambda: self.go(-1))
         self.next_btn = button("Next", "ghost", size="sm", on_click=lambda: self.go(1))
@@ -96,6 +103,7 @@ class CropPage(Page):
         self.files = images_in(path)
         self.idx = 0
         self.rects = {}
+        self.strip.set_files(self.files)
         if remember:                       # a pick in this tool: remember it, tell the Text tool
             self.cfg.set("last_folder", str(path))
             self.win.folder_changed(path)
@@ -142,8 +150,18 @@ class CropPage(Page):
         self.idx = (self.idx + step) % len(self.files)
         self.show_current()
 
+    def jump(self, i: int):
+        if 0 <= i < len(self.files) and i != self.idx:
+            self.go(i - self.idx)
+
     def clear(self):
         self.canvas.clear_selection()
+
+    def refresh_marks(self):
+        if self.mode == "manual":
+            self.strip.set_marks({i for i, f in enumerate(self.files) if self.rects.get(f)})
+        else:
+            self.strip.set_marks(set())
 
     def refresh(self):
         has = bool(self.files)
@@ -170,7 +188,9 @@ class CropPage(Page):
         rect = self.same_rect if self.mode == "same" else self.rects.get(path)
         self.canvas.norm_rect = rect
         self.canvas.update()
-        self.name.setText(f"{self.idx + 1} / {len(self.files)}   ·   {path.name}")
+        elide(self.name, f"{self.idx + 1} / {len(self.files)}   ·   {path.name}", 320)
+        self.strip.set_current(self.idx)
+        self.refresh_marks()
         self.refresh_status()
 
     # --- selection --------------------------------------------------------
@@ -181,6 +201,7 @@ class CropPage(Page):
             self.same_rect = self.canvas.norm_rect
         else:
             self.rects[self.current] = self.canvas.norm_rect
+            self.refresh_marks()
         self.refresh_status()
 
     def refresh_status(self):

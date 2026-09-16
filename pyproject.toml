@@ -29,6 +29,8 @@ dependencies = [
     'pyobjc-framework-Vision>=10 ; sys_platform == "darwin"',
     # Optional "polish with Claude" step in the Text tool; only used with a key.
     "anthropic>=1.0",
+    # The Gemini engine, only used with a key.
+    "google-genai>=1.0",
 ]
 
 [project.urls]

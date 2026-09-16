@@ -68,16 +68,14 @@ def build_qss(t: dict) -> str:
 
     /* groups of rows */
     QFrame#group {{ background: {t['soft']}; border-radius: 12px; border: none; }}
-    QFrame#row {{ min-height: 36px; max-height: 36px; border-radius: 8px; border: none;
-        background: transparent; }}
+    QFrame#row {{ border-radius: 8px; border: none; background: transparent; }}
     QFrame#row:hover {{ background: {t['softdeep']}; }}
     QLabel#rowlabel {{ font-size: 14px; }}
     QLabel#rowvalue {{ font-size: 14px; color: {t['ink3']}; }}
 
     /* buttons: pills */
     QPushButton#btn, QPushButton#primary, QPushButton#danger, QPushButton#ghost {{
-        min-height: 36px; max-height: 36px; padding: 0 18px; border-radius: 18px;
-        font-size: 14px; font-weight: 500; }}
+        padding: 0 18px; border-radius: 18px; font-size: 14px; font-weight: 500; }}
     QPushButton#btn {{ background: {t['paneldeep']}; color: {t['text']}; border: 1px solid {t['border']}; }}
     QPushButton#btn:hover {{ background: {t['borderstrong']}; border-color: {t['borderstrong']}; }}
     QPushButton#btn:disabled {{ color: {t['ink4']}; background: {t['panel2']}; border-color: {t['border2']}; }}
@@ -89,21 +87,21 @@ def build_qss(t: dict) -> str:
     QPushButton#ghost {{ background: transparent; color: {t['ink2']}; border: 1px solid transparent; }}
     QPushButton#ghost:hover {{ background: {t['panel2']}; color: {t['text']}; }}
     QPushButton#ghost:disabled {{ color: {t['ink4']}; }}
-    QPushButton[size="sm"] {{ min-height: 32px; max-height: 32px; padding: 0 14px; border-radius: 16px; font-size: 13px; }}
-    QPushButton[size="lg"] {{ min-height: 52px; max-height: 52px; padding: 0 24px; border-radius: 26px; font-size: 16px; }}
-    QPushButton#seg {{ min-height: 28px; max-height: 28px; padding: 0 12px; border-radius: 14px; font-size: 13px;
+    /* sizes: heights are set in code (Button); the id+attribute selectors outrank the id rules above */
+    QPushButton#btn[size="sm"], QPushButton#primary[size="sm"], QPushButton#danger[size="sm"], QPushButton#ghost[size="sm"] {{
+        padding: 0 14px; border-radius: 16px; font-size: 13px; }}
+    QPushButton#btn[size="lg"], QPushButton#primary[size="lg"], QPushButton#danger[size="lg"], QPushButton#ghost[size="lg"] {{
+        padding: 0 24px; border-radius: 26px; font-size: 16px; }}
+    QPushButton#seg {{ padding: 0 12px; border-radius: 14px; font-size: 13px;
         border: none; background: transparent; color: {t['ink2']}; }}
     QPushButton#seg:hover {{ background: {t['softdeep']}; }}
     QPushButton#seg:checked {{ background: {t['accent']}; color: {t['onaccent']}; }}
-    QPushButton#round {{ min-width: 30px; max-width: 30px; min-height: 30px; max-height: 30px;
-        border-radius: 15px; background: {t['soft']}; border: none; }}
+    QPushButton#round {{ border-radius: 15px; background: {t['soft']}; border: none; padding: 0; }}
     QPushButton#round:hover {{ background: {t['softdeep']}; }}
 
-    /* fields */
-    QLineEdit#search {{ min-height: 36px; max-height: 36px; border-radius: 18px; padding: 0 12px 0 34px;
-        background: {t['soft']}; border: none; font-size: 14px; }}
-    QLineEdit#field {{ min-height: 44px; max-height: 44px; border-radius: 12px; padding: 0 16px;
-        background: {t['soft']}; border: none; font-size: 15px; }}
+    /* fields (heights set in code) */
+    QLineEdit#search {{ border-radius: 18px; padding: 0 12px 0 34px; background: {t['soft']}; border: none; font-size: 14px; }}
+    QLineEdit#field {{ border-radius: 12px; padding: 0 16px; background: {t['soft']}; border: none; font-size: 15px; }}
     QLineEdit#search:focus, QLineEdit#field:focus {{ background: {t['softdeep']}; }}
     QLineEdit {{ selection-background-color: {t['accent']}; selection-color: {t['onaccent']}; }}
 
@@ -120,7 +118,7 @@ def build_qss(t: dict) -> str:
     QLabel#cardtitle {{ font-size: 15px; }}
     QLabel#cardsub {{ font-size: 13px; color: {t['ink3']}; }}
     QLabel#note {{ font-size: 13px; color: {t['ink3']}; }}
-    QLabel#badge {{ font-size: 13px; padding: 0 12px; min-height: 28px; max-height: 28px; border-radius: 14px; background: {t['softdeep']}; }}
+    QLabel#badge {{ font-size: 13px; padding: 0 12px; border-radius: 14px; background: {t['softdeep']}; }}
 
     /* hero */
     QFrame#disc {{ min-width: 80px; max-width: 80px; min-height: 80px; max-height: 80px; border-radius: 40px; background: {t['softdeep']}; }}
@@ -135,9 +133,13 @@ def build_qss(t: dict) -> str:
     /* status text and the Markdown preview */
     QLabel#status {{ font-size: 13px; color: {t['ink3']}; }}
     QLabel#filename {{ font-size: 13px; color: {t['ink2']}; }}
-    QPlainTextEdit#preview {{ background: {t['soft']}; border-radius: 12px; border: none; padding: 12px;
-        font-family: Menlo, monospace; font-size: 12px; color: {t['ink2']};
-        selection-background-color: {t['accent']}; selection-color: {t['onaccent']}; }}
+    QPlainTextEdit#preview, QTextEdit#preview {{ background: {t['soft']}; border-radius: 12px; border: none; padding: 12px;
+        color: {t['ink2']}; selection-background-color: {t['accent']}; selection-color: {t['onaccent']}; }}
+    QSplitter::handle {{ background: transparent; width: 10px; }}
+    QPushButton#ghost:checked {{ background: {t['panel2']}; color: {t['text']}; }}
+    QLabel#caption {{ font-size: 12px; color: {t['ink4']}; padding: 0 4px; }}
+    QLabel#sectiontitle {{ font-size: 15px; font-weight: 600; }}
+    QLabel#sectionsub {{ font-size: 13px; color: {t['ink3']}; }}
 
     /* quiet scrollbars */
     QScrollBar:vertical {{ background: transparent; width: 8px; margin: 0; }}
