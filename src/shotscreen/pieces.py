@@ -71,6 +71,7 @@ class WrapLabel(QLabel):
         self._pinned: QSize | None = None
 
     def pin(self, width: int):
+        self.ensurePolished()                # the stylesheet's font, before measuring with it
         m = self.contentsMargins()
         text_w = max(width - m.left() - m.right(), 20)
         h = self.fontMetrics().boundingRect(QRect(0, 0, text_w, 100000), Qt.TextWordWrap, self.text()).height()
@@ -91,6 +92,11 @@ class WrapLabel(QLabel):
 
     def heightForWidth(self, w: int) -> int:
         return self._pinned.height() if self._pinned else super().heightForWidth(w)
+
+    def changeEvent(self, e):
+        super().changeEvent(e)
+        if self._pinned and e.type() in (QEvent.FontChange, QEvent.StyleChange):
+            self.pin(self._pinned.width())   # the theme changed the font: measure again
 
 
 def pin_wrapped(w: QLabel, width: int):
@@ -269,11 +275,12 @@ class Hero(QWidget):
         l.addWidget(disc, 0, Qt.AlignHCenter)
         l.addSpacing(20)
         self.title = label(title, "herotitle", Qt.AlignHCenter)
-        self.sub = label(sub, "herosub", Qt.AlignHCenter)
-        self.sub.setWordWrap(True)
+        self.sub = WrapLabel(sub, "herosub")
+        self.sub.setAlignment(Qt.AlignHCenter)
+        self.sub.pin(480)
         l.addWidget(self.title)
         l.addSpacing(4)
-        l.addWidget(self.sub)
+        l.addWidget(self.sub, 0, Qt.AlignHCenter)
 
 
 class Group(QFrame):
