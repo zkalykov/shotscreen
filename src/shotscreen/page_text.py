@@ -78,13 +78,14 @@ class TextPage(Page):
         self.name = label("", "filename")
         self.status = label("", "status")
         self.one_btn = button("Convert this one", "btn", size="sm", on_click=self.convert_current)
+        # the action and the status at the left; Prev · name · Next at the right
+        bar.addWidget(self.one_btn)
+        bar.addSpacing(8)
+        bar.addWidget(self.status)
+        bar.addStretch(1)
         bar.addWidget(self.prev_btn)
         bar.addWidget(self.name)
         bar.addWidget(self.next_btn)
-        bar.addStretch(1)
-        bar.addWidget(self.status)
-        bar.addSpacing(8)
-        bar.addWidget(self.one_btn)
         self.col.addLayout(bar)
 
         for key, fn in ((Qt.Key_Left, lambda: self.go(-1)), (Qt.Key_Right, lambda: self.go(1))):
