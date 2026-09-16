@@ -98,8 +98,8 @@ class CapturePage(Page):
     def refresh(self):
         on = bool(self.listener and self.listener.running)
         self.toggle.setText("Stop" if on else "Start listening")
-        self.toggle.setObjectName("btn" if on else "primary")
-        self.toggle.kind = "btn" if on else "primary"
+        self.toggle.setObjectName("danger" if on else "primary")
+        self.toggle.kind = "danger" if on else "primary"
         self.toggle.set_icon("stop" if on else "play")
         self.toggle.style().unpolish(self.toggle)
         self.toggle.style().polish(self.toggle)

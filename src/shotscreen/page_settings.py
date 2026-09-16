@@ -12,8 +12,8 @@ from .pieces import Card, Field, Group, Hero, Note, Page, Row, Sheet, button
 from .sheets import ChoiceSheet, home_path, reveal
 
 THEMES = [
+    {"key": "dark", "icon": "moon", "label": "Dark", "sub": "Always dark (the default)"},
     {"key": "light", "icon": "sun", "label": "Light", "sub": "Always light"},
-    {"key": "dark", "icon": "moon", "label": "Dark", "sub": "Always dark"},
     {"key": "system", "icon": "desktop", "label": "System", "sub": "Follows your Mac"},
 ]
 REPO = "https://github.com/zkalykov/shotscreen"

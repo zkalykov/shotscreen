@@ -1,35 +1,44 @@
-"""The look: a neutral monochrome system, light or dark, no accent colour.
-The tokens are the ones speedlist's settings page is drawn with (same greys
-turned over for dark); the crop canvas keeps its own dark ground and cyan
-selection whatever the theme."""
+"""The look. Dark is the default and is drawn with Vela's palette: a #252525
+ground, #2a2a2a cards, soft #323232 insets, off-white ink, one teal-green
+accent for the primary action and a pink for "working" states. Light is the
+same system in speedlist's greys. The crop canvas keeps its own dark ground
+whatever the theme; its selection is drawn in the accent."""
 
 from __future__ import annotations
 
 LIGHT = dict(
     bg="#fbfbfc", panel="#ffffff", panel2="#f1f1f4", paneldeep="#e9e9ec",
     shell="#f5f5f5", shell2="#efefef", shelldeep="#ebebeb", shellline="#e8e8e8",
+    soft="#f5f5f5", softdeep="#ebebeb",              # the grey insets inside a card
     border="#e9e9ec", border2="#f1f1f4", borderstrong="#dcdce0",
     text="#0b0b0d", ink2="#3c3c43", ink3="#71717a", ink4="#a1a1aa", ink5="#c7c7cd",
-    onink="#ffffff", danger="#dc2626", dangersoft="#fef2f2",
+    onink="#ffffff",
+    accent="#3f9687", accenthover="#368577", accentdim="#a9d3cb", onaccent="#ffffff",
+    accentink="#2f8375", pink="#de4479", pinksoft="#fdeef3",
+    danger="#de4479", dangersoft="#fdeef3",
     dim="rgba(0,0,0,0.35)",
 )
 DARK = dict(
-    bg="#121215", panel="#1a1a1f", panel2="#25252b", paneldeep="#2e2e35",
-    shell="#0c0c0e", shell2="#17171b", shelldeep="#212128", shellline="#26262c",
-    border="#2a2a31", border2="#222228", borderstrong="#3b3b44",
-    text="#f4f4f5", ink2="#d4d4d8", ink3="#a1a1aa", ink4="#71717a", ink5="#52525b",
-    onink="#0b0b0d", danger="#f87171", dangersoft="rgba(248,113,113,0.14)",
+    bg="#2f2f2f", panel="#2a2a2a", panel2="#333333", paneldeep="#3a3a3a",
+    shell="#252525", shell2="#2b2b2b", shelldeep="#323232", shellline="#343434",
+    soft="#323232", softdeep="#3c3c3c",
+    border="#3a3a3a", border2="#333333", borderstrong="#4a4a4a",
+    text="#f1f1f1", ink2="#d2d2d2", ink3="#9a9a9a", ink4="#797979", ink5="#595959",
+    onink="#1c1c1c",
+    accent="#3f9687", accenthover="#48a898", accentdim="#2f4e48", onaccent="#f1f7f6",
+    accentink="#4bb19f", pink="#de4479", pinksoft="rgba(222,68,121,0.16)",
+    danger="#de4479", dangersoft="rgba(222,68,121,0.16)",
     dim="rgba(0,0,0,0.55)",
 )
 
 CANVAS_BG = (28, 28, 30)
-CANVAS_SEL = (0, 200, 255)
+CANVAS_SEL = (148, 216, 188)   # Vela's mint
 
 
 def tokens_for(pref: str, system_dark: bool) -> dict:
-    if pref == "dark" or (pref == "system" and system_dark):
-        return DARK
-    return LIGHT
+    if pref == "light" or (pref == "system" and not system_dark):
+        return LIGHT
+    return DARK
 
 
 def build_qss(t: dict) -> str:
@@ -58,11 +67,10 @@ def build_qss(t: dict) -> str:
     QScrollArea > QWidget > QWidget {{ background: transparent; }}
 
     /* groups of rows */
-    QFrame#group {{ background: {t['shell']}; border-radius: 12px; border: none; }}
+    QFrame#group {{ background: {t['soft']}; border-radius: 12px; border: none; }}
     QFrame#row {{ min-height: 36px; max-height: 36px; border-radius: 8px; border: none;
-        background: transparent; text-align: left; padding: 0 12px; }}
-    QFrame#row:hover {{ background: {t['shelldeep']}; }}
-    QFrame#row:disabled {{ background: transparent; }}
+        background: transparent; }}
+    QFrame#row:hover {{ background: {t['softdeep']}; }}
     QLabel#rowlabel {{ font-size: 14px; }}
     QLabel#rowvalue {{ font-size: 14px; color: {t['ink3']}; }}
 
@@ -70,14 +78,14 @@ def build_qss(t: dict) -> str:
     QPushButton#btn, QPushButton#primary, QPushButton#danger, QPushButton#ghost {{
         min-height: 36px; max-height: 36px; padding: 0 18px; border-radius: 18px;
         font-size: 14px; font-weight: 500; }}
-    QPushButton#btn {{ background: {t['bg']}; color: {t['ink2']}; border: 1px solid {t['border']}; }}
-    QPushButton#btn:hover {{ background: {t['panel2']}; color: {t['text']}; border-color: {t['borderstrong']}; }}
-    QPushButton#btn:disabled {{ color: {t['ink4']}; background: {t['bg']}; border-color: {t['border2']}; }}
-    QPushButton#primary {{ background: {t['text']}; color: {t['onink']}; border: 1px solid {t['text']}; }}
-    QPushButton#primary:hover {{ background: {t['ink2']}; border-color: {t['ink2']}; }}
-    QPushButton#primary:disabled {{ background: {t['ink5']}; border-color: {t['ink5']}; color: {t['panel']}; }}
-    QPushButton#danger {{ background: {t['panel']}; color: {t['danger']}; border: 1px solid {t['border']}; }}
-    QPushButton#danger:hover {{ background: {t['dangersoft']}; }}
+    QPushButton#btn {{ background: {t['paneldeep']}; color: {t['text']}; border: 1px solid {t['border']}; }}
+    QPushButton#btn:hover {{ background: {t['borderstrong']}; border-color: {t['borderstrong']}; }}
+    QPushButton#btn:disabled {{ color: {t['ink4']}; background: {t['panel2']}; border-color: {t['border2']}; }}
+    QPushButton#primary {{ background: {t['accent']}; color: {t['onaccent']}; border: 1px solid {t['accent']}; }}
+    QPushButton#primary:hover {{ background: {t['accenthover']}; border-color: {t['accenthover']}; }}
+    QPushButton#primary:disabled {{ background: {t['accentdim']}; border-color: {t['accentdim']}; color: {t['ink3']}; }}
+    QPushButton#danger {{ background: {t['pink']}; color: #ffffff; border: 1px solid {t['pink']}; }}
+    QPushButton#danger:hover {{ background: #e75b8b; border-color: #e75b8b; }}
     QPushButton#ghost {{ background: transparent; color: {t['ink2']}; border: 1px solid transparent; }}
     QPushButton#ghost:hover {{ background: {t['panel2']}; color: {t['text']}; }}
     QPushButton#ghost:disabled {{ color: {t['ink4']}; }}
@@ -85,53 +93,51 @@ def build_qss(t: dict) -> str:
     QPushButton[size="lg"] {{ min-height: 52px; max-height: 52px; padding: 0 24px; border-radius: 26px; font-size: 16px; }}
     QPushButton#seg {{ min-height: 28px; max-height: 28px; padding: 0 12px; border-radius: 14px; font-size: 13px;
         border: none; background: transparent; color: {t['ink2']}; }}
-    QPushButton#seg:hover {{ background: {t['shelldeep']}; }}
-    QPushButton#seg:checked {{ background: {t['text']}; color: {t['onink']}; }}
+    QPushButton#seg:hover {{ background: {t['softdeep']}; }}
+    QPushButton#seg:checked {{ background: {t['accent']}; color: {t['onaccent']}; }}
     QPushButton#round {{ min-width: 30px; max-width: 30px; min-height: 30px; max-height: 30px;
-        border-radius: 15px; background: {t['shell']}; border: none; }}
-    QPushButton#round:hover {{ background: {t['shelldeep']}; }}
+        border-radius: 15px; background: {t['soft']}; border: none; }}
+    QPushButton#round:hover {{ background: {t['softdeep']}; }}
 
     /* fields */
     QLineEdit#search {{ min-height: 36px; max-height: 36px; border-radius: 18px; padding: 0 12px 0 34px;
-        background: {t['shell']}; border: none; font-size: 14px; }}
+        background: {t['soft']}; border: none; font-size: 14px; }}
     QLineEdit#field {{ min-height: 44px; max-height: 44px; border-radius: 12px; padding: 0 16px;
-        background: {t['shell']}; border: none; font-size: 15px; }}
-    QLineEdit#search:focus, QLineEdit#field:focus {{ background: {t['shelldeep']}; }}
-    QLineEdit {{ selection-background-color: {t['ink4']}; }}
+        background: {t['soft']}; border: none; font-size: 15px; }}
+    QLineEdit#search:focus, QLineEdit#field:focus {{ background: {t['softdeep']}; }}
+    QLineEdit {{ selection-background-color: {t['accent']}; selection-color: {t['onaccent']}; }}
 
     /* the sheet a row opens */
     QWidget#overlay {{ background: {t['dim']}; }}
-    QFrame#sheet {{ background: {t['panel']}; border-radius: 24px; border: 1px solid {t['shellline']}; }}
+    QFrame#sheet {{ background: {t['panel']}; border-radius: 24px; border: 1px solid {t['borderstrong']}; }}
     QLabel#sheettitle {{ font-size: 20px; font-weight: 600; }}
     QLabel#sheetsub {{ font-size: 13px; color: {t['ink3']}; }}
-    QFrame#cardbtn {{ min-height: 72px; border-radius: 12px; background: {t['shell']}; border: none;
-        text-align: left; padding: 12px 16px; }}
-    QFrame#cardbtn:hover {{ background: {t['shelldeep']}; }}
-    QFrame#cardbtn:disabled {{ background: {t['shell']}; }}
-    QFrame#cardbtn[selected="true"] {{ background: {t['shelldeep']}; }}
-    QFrame#cardstatic {{ min-height: 72px; border-radius: 12px; background: {t['shell']}; border: none; }}
+    QFrame#cardbtn {{ min-height: 72px; border-radius: 12px; background: {t['soft']}; border: none; }}
+    QFrame#cardbtn:hover {{ background: {t['softdeep']}; }}
+    QFrame#cardbtn:disabled {{ background: {t['soft']}; }}
+    QFrame#cardbtn[selected="true"] {{ background: {t['softdeep']}; }}
     QFrame#tile {{ min-width: 36px; max-width: 36px; min-height: 36px; max-height: 36px; border-radius: 10px; background: {t['panel']}; }}
     QLabel#cardtitle {{ font-size: 15px; }}
     QLabel#cardsub {{ font-size: 13px; color: {t['ink3']}; }}
     QLabel#note {{ font-size: 13px; color: {t['ink3']}; padding: 8px 4px 0 4px; }}
-    QLabel#badge {{ font-size: 13px; padding: 0 12px; min-height: 28px; max-height: 28px; border-radius: 14px; background: {t['shelldeep']}; }}
+    QLabel#badge {{ font-size: 13px; padding: 0 12px; min-height: 28px; max-height: 28px; border-radius: 14px; background: {t['softdeep']}; }}
 
     /* hero */
-    QFrame#disc {{ min-width: 80px; max-width: 80px; min-height: 80px; max-height: 80px; border-radius: 40px; background: {t['shelldeep']}; }}
+    QFrame#disc {{ min-width: 80px; max-width: 80px; min-height: 80px; max-height: 80px; border-radius: 40px; background: {t['softdeep']}; }}
     QLabel#herotitle {{ font-size: 24px; font-weight: 600; }}
     QLabel#herosub {{ font-size: 15px; color: {t['ink3']}; }}
 
     /* empty state */
-    QFrame#emptydisc {{ min-width: 72px; max-width: 72px; min-height: 72px; max-height: 72px; border-radius: 36px; background: {t['shell']}; }}
+    QFrame#emptydisc {{ min-width: 72px; max-width: 72px; min-height: 72px; max-height: 72px; border-radius: 36px; background: {t['soft']}; }}
     QLabel#emptytitle {{ font-size: 20px; font-weight: 600; }}
     QLabel#emptysub {{ font-size: 15px; color: {t['ink3']}; }}
 
     /* status text and the Markdown preview */
     QLabel#status {{ font-size: 13px; color: {t['ink3']}; }}
     QLabel#filename {{ font-size: 13px; color: {t['ink2']}; }}
-    QPlainTextEdit#preview {{ background: {t['shell']}; border-radius: 12px; border: none; padding: 12px;
-        font-family: Menlo, monospace; font-size: 12px; color: {t['ink2']}; }}
-    QFrame#canvasframe {{ border-radius: 12px; background: rgb(28,28,30); border: none; }}
+    QPlainTextEdit#preview {{ background: {t['soft']}; border-radius: 12px; border: none; padding: 12px;
+        font-family: Menlo, monospace; font-size: 12px; color: {t['ink2']};
+        selection-background-color: {t['accent']}; selection-color: {t['onaccent']}; }}
 
     /* quiet scrollbars */
     QScrollBar:vertical {{ background: transparent; width: 8px; margin: 0; }}
@@ -140,6 +146,6 @@ def build_qss(t: dict) -> str:
     QScrollBar:horizontal {{ background: transparent; height: 8px; margin: 0; }}
     QScrollBar::handle:horizontal {{ background: {t['ink5']}; border-radius: 4px; min-width: 24px; }}
     QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{ width: 0; }}
-    QProgressBar {{ background: {t['shell']}; border: none; border-radius: 3px; min-height: 6px; max-height: 6px; }}
-    QProgressBar::chunk {{ background: {t['text']}; border-radius: 3px; }}
+    QProgressBar {{ background: {t['soft']}; border: none; border-radius: 3px; min-height: 6px; max-height: 6px; }}
+    QProgressBar::chunk {{ background: {t['accent']}; border-radius: 3px; }}
     """

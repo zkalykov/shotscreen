@@ -25,7 +25,7 @@ IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".tiff", ".tif", ".heic"}
 DEFAULTS = {
     "library": str(Path.home() / "Pictures" / "shotscreen"),
     "double_tap_seconds": 0.40,
-    "theme": "system",            # light | dark | system
+    "theme": "dark",              # light | dark | system
     "crop_mode": "same",          # same | manual
     "ocr_engine": "vision",       # vision | claude
     "ocr_source": "auto",         # auto | originals | cropped

@@ -10,15 +10,23 @@ from PySide6.QtGui import QKeySequence, QShortcut
 
 from .canvas import ImageCanvas
 from .crop import apply_crops, crop_box_for, images_in, output_folder_for
-from .pieces import Group, Page, Row, button, hbox, label
+from .pieces import Badge, Group, Page, Row, button, hbox, label
 from .sheets import ChoiceSheet, DoneSheet, FolderSheet, OutputSheet, home_path
 from .worker import Worker
 
 MODES = [
-    {"key": "same", "icon": "squares", "label": "Same crop for all",
-     "sub": "Draw one rectangle. Apply crops every image in the folder by it."},
+    {"key": "same", "icon": "squares", "label": "Same crop",
+     "sub": "Draw one rectangle. Apply uses it on the images you choose."},
     {"key": "manual", "icon": "pencil", "label": "One by one",
-     "sub": "Draw a rectangle for each image. Next keeps it and moves on; Apply crops each by its own."},
+     "sub": "Draw a rectangle per image. Next keeps it and moves on; Apply uses each image's own."},
+]
+
+# What "Apply crop" covers, from the image on screen: (key, label, sub)
+SCOPES = [
+    ("this", "This image", "Only the one on screen"),
+    ("this_rest", "This and the rest", "From this one to the last"),
+    ("rest", "The rest after this", "Every image after this one"),
+    ("all", "All images", "The whole folder"),
 ]
 
 
@@ -185,26 +193,46 @@ class CropPage(Page):
             size = f"{box[2] - box[0]}×{box[3] - box[1]} px" if box else "too small"
         n = len(self.files)
         if self.mode == "same":
-            self.status.setText(f"Crop {size} · applies to all {n}" if rect else "Drag a rectangle on the image to set the crop.")
+            self.status.setText(f"Crop {size}" if rect else "Drag a rectangle on the image to set the crop.")
         else:
             k = sum(1 for f in self.files if self.rects.get(f))
-            self.status.setText(f"{size + ' · ' if size else ''}set on {k} of {n}" if k else "Drag a rectangle; Next keeps it and moves on.")
+            self.status.setText(f"{size + ' · ' if size else ''}set on {k} of {n}" if k
+                                else "Drag a rectangle; Next keeps it and moves on.")
 
     # --- apply ------------------------------------------------------------
+    def scope_files(self, key: str) -> list[Path]:
+        i = self.idx
+        return {"this": self.files[i:i + 1], "this_rest": self.files[i:],
+                "rest": self.files[i + 1:], "all": list(self.files)}[key]
+
     def apply(self):
         if not self.files or self.worker:
             return
-        if self.mode == "same":
-            if not self.same_rect:
-                self.status.setText("Draw a crop rectangle first.")
-                return
-            mapping = {f: self.same_rect for f in self.files}
+        rect = self.canvas.norm_rect
+        if self.mode == "manual":
+            self.rects[self.current] = rect
+        if not rect and not (self.mode == "manual" and any(self.rects.values())):
+            self.status.setText("Draw a crop rectangle first.")
+            return
+
+        # which images: this one, this and the rest, the rest, or all
+        options = []
+        for key, text, sub in SCOPES:
+            n = len(self.scope_files(key))
+            options.append({"key": key, "icon": "crop" if key == "this" else "squares", "label": text, "sub": sub,
+                            "right": Badge(f"{n} image{'' if n == 1 else 's'}"), "disabled": n == 0})
+        note = ("The rectangle on screen is cut from each image you choose." if self.mode == "same"
+                else "Images with their own rectangle keep it; the others get the one on screen.")
+        s = ChoiceSheet(self.win, "Apply crop", options, self.cfg.get("crop_scope") or "all", note)
+        if not s.open():
+            return
+        self.cfg.set("crop_scope", s.value)
+        files = self.scope_files(s.value)
+        if self.mode == "manual":
+            mapping = {f: self.rects.get(f) or rect for f in files}
         else:
-            self.rects[self.current] = self.canvas.norm_rect
-            mapping = {f: self.rects.get(f) for f in self.files}
-            if not any(mapping.values()):
-                self.status.setText("Draw a crop rectangle on at least one image first.")
-                return
+            mapping = {f: rect for f in files}
+
         out = self.out_dir
         self.apply_btn.setEnabled(False)
         self.apply_btn.setText("Cropping…")

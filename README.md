@@ -29,11 +29,13 @@ a `screenshot pics/` inside):
 1. **Folder** → pick a day (filter by name, by date, sort) or browse to any folder.
 2. Drag a rectangle on the image; drag inside to move it, a corner to resize.
 3. **Mode**
-   * *Same crop for all*: one rectangle, **Apply crop** does every image.
+   * *Same crop*: one rectangle for every image you apply it to.
    * *One by one*: a rectangle per image. **Next** keeps it and moves on
-     (it carries over, so only touch the ones that differ); **Apply crop**
-     crops each by its own.
-4. ◀ ▶ or the arrow keys move between images; Esc clears the rectangle.
+     (it carries over, so only touch the ones that differ); images with
+     their own rectangle keep it, the others get the one on screen.
+4. **Apply crop** asks which images: *this image*, *this and the rest*,
+   *the rest after this*, or *all*. Your last choice is remembered.
+5. ◀ ▶ or the arrow keys move between images; Esc clears the rectangle.
 
 The rectangle is kept as fractions of the image, so it lands on the same
 relative area of every shot.
@@ -96,5 +98,6 @@ python -m shotscreen             # from a checkout
 
 `src/shotscreen/`: `crop.py` and `ocr.py` are pure logic (no GUI);
 `capture.py` the event tap; `app.py`, `page_*.py`, `pieces.py`, `theme.py`
-the window. The look follows one neutral monochrome token set, light or dark,
-following the Mac.
+the window. Dark (the default) is drawn with a charcoal ground, lighter cards
+and one teal accent; Light is the same system in light greys. Settings →
+Appearance switches, or follows the Mac.

@@ -141,11 +141,10 @@ class ChoiceSheet(Sheet):
         self.value = value
         for o in options:
             on = o["key"] == value
-            right = o.get("right")
-            if right is None and on:
-                right = check_glyph()
-            card = Card(o["icon"], o["label"], o.get("sub", ""), right=right,
+            card = Card(o["icon"], o["label"], o.get("sub", ""), right=o.get("right"),
                         on_click=lambda k=o["key"]: self.pick(k), selected=on)
+            if on:
+                card.right_box.addWidget(check_glyph())
             if o.get("disabled"):
                 card.setEnabled(False)
             self.add(card)

@@ -23,7 +23,7 @@ T: dict = {}
 
 
 def ink(key: str = "text") -> str:
-    return T.get(key, "#000000")
+    return key if key.startswith("#") else T.get(key, "#000000")
 
 
 # --- small helpers ----------------------------------------------------------
@@ -96,7 +96,7 @@ class Button(QPushButton):
 
     def retheme(self):
         if self.icon_name:
-            color = "onink" if self.kind == "primary" else "ink2"
+            color = "onaccent" if self.kind == "primary" else "#ffffff" if self.kind == "danger" else "ink2"
             self.setIcon(icons.icon(self.icon_name, ink(color), 16, 1.8))
             self.setIconSize(QSize(16, 16))
 
@@ -334,7 +334,7 @@ class Card(Clickable):
 
 
 def check_glyph() -> IconLabel:
-    return IconLabel("check", 20, "text", 2.0)
+    return IconLabel("check", 20, "accentink", 2.0)
 
 
 class Field(QLineEdit):
