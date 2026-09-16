@@ -14,7 +14,7 @@ from .canvas import ImageCanvas
 from .crop import images_in, output_folder_for
 from .ocr import (ENGINE_ICONS, ENGINE_NAMES, engine_model, find_claude_cli, image_to_markdown,
                   markdown_path_for, model_label, normalize_engine, vision_available, write_markdown)
-from .pieces import Group, Page, Row, Segments, button, elide, hbox, label, vbox
+from .pieces import Chip, ElideLabel, Page, Segments, button, hbox, label, vbox
 from .sheets import ChoiceSheet, DoneSheet, FolderSheet, OutputSheet, engine_sheet, home_path
 from .thumbs import ThumbStrip
 from .worker import Worker
@@ -65,12 +65,18 @@ class TextPage(Page):
         self.add_action(self.view)
         self.all_btn = self.add_action(button("Convert all", "primary", icon="document", on_click=self.convert_all))
 
-        g = Group()
-        self.folder_row = g.add(Row("folder", "Folder", "Choose…", on_click=self.choose_folder))
-        self.source_row = g.add(Row("photo", "Source", "", on_click=self.choose_source))
-        self.engine_row = g.add(Row("bolt", "Convert with", "", on_click=self.choose_engine))
-        self.out_row = g.add(Row("tray", "Output", "", on_click=self.show_output))
-        self.col.addWidget(g)
+        # the tool's settings: one line of chips under the title
+        chips = hbox(spacing=8)
+        self.folder_row = Chip("folder", "Folder", "Choose…", on_click=self.choose_folder)
+        self.source_row = Chip("photo", "Source", on_click=self.choose_source)
+        self.engine_row = Chip("bolt", "Convert with", on_click=self.choose_engine)
+        self.out_row = Chip("tray", "Output", on_click=self.show_output)
+        for c in (self.folder_row, self.source_row, self.engine_row, self.out_row):
+            chips.addWidget(c)
+        chips.addSpacing(8)
+        self.name = ElideLabel("filename")
+        chips.addWidget(self.name, 1)
+        self.col.addLayout(chips)
 
         # the screenshot at the left, its Markdown at the right
         self.split = QSplitter(Qt.Horizontal)
@@ -105,7 +111,6 @@ class TextPage(Page):
         self.next_btn = button("Next", "ghost", size="sm", on_click=lambda: self.go(1))
         self.next_btn.setLayoutDirection(Qt.RightToLeft)
         self.next_btn.set_icon("chevron-right")
-        self.name = label("", "filename")
         bar.addWidget(self.one_btn)
         bar.addWidget(self.raw_btn)
         bar.addSpacing(8)
@@ -121,7 +126,6 @@ class TextPage(Page):
         self.image.zoomChanged.connect(self._zoom_changed)
         bar.addSpacing(12)
         bar.addWidget(self.prev_btn)
-        bar.addWidget(self.name)
         bar.addWidget(self.next_btn)
         self.col.addLayout(bar)
 
@@ -174,7 +178,7 @@ class TextPage(Page):
         if engine_sheet(self.win, self.cfg):
             self.refresh()
             if self.cfg.key_for(self.engine) is None:
-                self.win.pages["settings"].key_sheet(self.engine)   # the key lives there
+                self.win.page("settings").key_sheet(self.engine)    # the key lives there
                 self.refresh()
 
     def show_output(self):
@@ -236,8 +240,9 @@ class TextPage(Page):
         self.source_row.set_value(src)
         e = self.engine
         self.engine_row.set_value(ENGINE_NAMES[e] if e == "vision" else f"{ENGINE_NAMES[e]} · {model_label(self.model)}")
-        self.engine_row.icon.set_icon(ENGINE_ICONS[e])
-        self.out_row.set_value(home_path(self.cfg.text_dir / self.folder.name) if self.folder else "")
+        self.engine_row.set_icon(ENGINE_ICONS[e])
+        out = self.cfg.text_dir / self.folder.name if self.folder else None
+        self.out_row.set_value(f"text/{out.name}" if out else "", tip=home_path(out) if out else None, width=200)
         for b in (self.prev_btn, self.next_btn, self.one_btn, self.all_btn):
             b.setEnabled(has and not self.worker)
         self.set_count(len(self.files) if has else "")
@@ -250,7 +255,7 @@ class TextPage(Page):
     def show_current(self):
         if not self.files:
             self.image.set_image(None)
-            self.name.setText("")
+            self.name.set_full("")
             self.preview.setPlainText("")
             self.status.setText("Pick a folder of screenshots from the row above." if not self.folder else "")
             self.strip.set_marks(set())
@@ -258,14 +263,14 @@ class TextPage(Page):
         if not self.opened:
             self.image.set_image(None)
             self.preview.setPlainText("")
-            self.name.setText(f"{len(self.files)} images")
+            self.name.set_full(f"{len(self.files)} images")
             self.status.setText("")
             self.strip.set_current(-1)
             self.strip.set_marks({i for i, p in enumerate(self.files) if self.md_path(p).exists()})
             return
         f = self.current
         self.image.set_image(f)
-        elide(self.name, f"{self.idx + 1} / {len(self.files)}   ·   {f.name}", 300)
+        self.name.set_full(f"{self.idx + 1} / {len(self.files)}   ·   {f.name}")
         self.strip.set_current(self.idx)
         self.strip.set_marks({i for i, p in enumerate(self.files) if self.md_path(p).exists()})
         md = self.md_path(f)

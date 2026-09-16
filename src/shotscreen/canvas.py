@@ -7,11 +7,12 @@ images and window sizes. `interactive=False` makes a plain viewer."""
 
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import QWidget
 
-from .theme import CANVAS_BG, CANVAS_SEL
+from .pieces import ink
+from .theme import CANVAS_BG
 
 HANDLE = 8       # px, corner grab zone
 ZOOM_MAX = 8.0   # relative to "fit"
@@ -27,9 +28,19 @@ class ImageCanvas(QWidget):
         self.setMinimumSize(240, 200)
         self.setMouseTracking(True)
         self.setCursor(Qt.CrossCursor if interactive else Qt.ArrowCursor)
-        self.grabGesture(Qt.PinchGesture)
         self._pixmap: QPixmap | None = None
         self._disp = QRectF()
+        # The image at its on-screen size, made once per size and zoom, so a
+        # repaint during a drag is a plain copy instead of a 5-megapixel
+        # smooth rescale. While a pinch runs, the original is drawn fast and
+        # the smooth copy is remade once the gesture settles.
+        self._cache: QPixmap | None = None
+        self._cache_key = None
+        self._gesturing = False
+        self._settle = QTimer(self)
+        self._settle.setSingleShot(True)
+        self._settle.setInterval(120)
+        self._settle.timeout.connect(self._settled)
         self._drag = None          # ("new", anchor) | ("move", start, rect) | ("corner", anchor) | ("pan", start, pan)
         self.norm_rect = None      # (fx0, fy0, fx1, fy1) or None
         self.empty_text = "No image"
@@ -40,6 +51,7 @@ class ImageCanvas(QWidget):
     def set_image(self, path) -> None:
         img = QImage(str(path)) if path else QImage()
         self._pixmap = None if img.isNull() else QPixmap.fromImage(img)
+        self._cache, self._cache_key = None, None
         self._clamp_pan()
         self.update()
         self.zoomChanged.emit(self.scale())
@@ -76,6 +88,8 @@ class ImageCanvas(QWidget):
         zoom = max(1.0, min(ZOOM_MAX, zoom))
         if at is None:
             at = QPointF(self.width() / 2, self.height() / 2)
+        self._gesturing = True
+        self._settle.start()
         self._recompute_disp()
         frac = self._to_frac(at)          # what is under the pointer now
         self.zoom = zoom
@@ -104,6 +118,26 @@ class ImageCanvas(QWidget):
         """1:1 image pixels (or fit, when the image is smaller than the view)."""
         fit = self._fit_scale()
         self.set_zoom(1.0 / fit if fit < 1.0 else 1.0, at)
+
+    def _settled(self):
+        self._gesturing = False
+        self.update()
+
+    def _scaled(self) -> QPixmap | None:
+        """The cached on-screen copy, when the image is drawn smaller than
+        1:1; None means draw the original (upscaling, or mid-gesture)."""
+        s = self.scale()
+        if not self._pixmap or s >= 1.0:
+            return None
+        dpr = self.devicePixelRatioF() or 1.0
+        key = (max(1, round(self._pixmap.width() * s * dpr)), max(1, round(self._pixmap.height() * s * dpr)))
+        if self._cache_key != key:
+            if self._gesturing:
+                return None
+            pm = self._pixmap.scaled(key[0], key[1], Qt.KeepAspectRatio, Qt.SmoothTransformation)
+            pm.setDevicePixelRatio(dpr)
+            self._cache, self._cache_key = pm, key
+        return self._cache
 
     # --- geometry ---
     def _recompute_disp_unclamped(self):
@@ -177,16 +211,26 @@ class ImageCanvas(QWidget):
             p.drawText(self.rect(), Qt.AlignCenter, self.empty_text)
             return
         self._recompute_disp()
-        p.setRenderHint(QPainter.SmoothPixmapTransform, self.scale() < 1.0)
-        p.drawPixmap(self._disp, self._pixmap, QRectF(self._pixmap.rect()))
+        scaled = self._scaled()
+        p.setRenderHint(QPainter.SmoothPixmapTransform, False)
+        if scaled is not None:
+            p.drawPixmap(self._disp, scaled, QRectF(0, 0, scaled.width(), scaled.height()))
+        else:
+            p.drawPixmap(self._disp, self._pixmap, QRectF(self._pixmap.rect()))
         sel = self._sel_widget_rect()
         if sel and sel.width() > 2 and sel.height() > 2:
             p.fillRect(self._disp, QColor(0, 0, 0, 120))            # dim the rest
-            p.drawPixmap(sel, self._pixmap, self._sel_source_rect())  # spotlight the crop
-            p.setPen(QPen(QColor(*CANVAS_SEL), 2))
+            if scaled is not None:                                  # spotlight the crop
+                dpr = scaled.devicePixelRatio()
+                src = sel.translated(-self._disp.topLeft())
+                p.drawPixmap(sel, scaled, QRectF(src.x() * dpr, src.y() * dpr, src.width() * dpr, src.height() * dpr))
+            else:
+                p.drawPixmap(sel, self._pixmap, self._sel_source_rect())
+            accent = QColor(ink("accent"))                        # the crop in the primary colour
+            p.setPen(QPen(accent, 2))
             p.setBrush(Qt.NoBrush)
             p.drawRect(sel)
-            p.setBrush(QColor(*CANVAS_SEL))
+            p.setBrush(accent)
             p.setPen(Qt.NoPen)
             for c in (sel.topLeft(), sel.topRight(), sel.bottomLeft(), sel.bottomRight()):
                 p.drawEllipse(c, 4, 4)

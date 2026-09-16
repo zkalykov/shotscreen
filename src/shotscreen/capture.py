@@ -115,24 +115,22 @@ class Listener:
 
 def run_headless(screenshots_dir: Path, double_tap_seconds: float) -> int:
     """`shotscreen listen`: no window, print each capture, Ctrl+C to quit."""
-    print("=" * 56)
-    print("  shotscreen is listening.")
-    print("  Double-tap the Option (⌥) key to capture the screen.")
-    print(f"  Saving to: {screenshots_dir}/<today's date>/")
-    print("  Press Ctrl+C to quit.")
-    print("=" * 56)
+    from . import term
+
+    term.status("loading", "starting the listener…", hold=True)
     lst = Listener(screenshots_dir, double_tap_seconds,
-                   on_capture=lambda p: print(f"  📸  saved -> {p}"),
-                   on_error=lambda e: print(f"  ✗  {e}"))
+                   on_capture=lambda p: term.status("ready", f"saved {p.name}"),
+                   on_error=lambda e: term.status("error", e))
     if not lst.start():
-        print("\n  ✗  Could not start the keyboard listener (no Input Monitoring permission).")
-        print(f"     {PERMISSION_STEPS}\n")
+        term.status("error", "macOS refused the keyboard listener (no Input Monitoring permission)")
+        print(f"   {PERMISSION_STEPS}")
         subprocess.run(["open", PERMISSION_URL], check=False)
         return 1
+    term.status("ready", f"listening for ⌥⌥ · saving to {screenshots_dir}/<today> · Ctrl+C to quit")
     try:
         lst._q.CFRunLoopRun()
     except KeyboardInterrupt:
-        print("\n  Bye 👋")
+        term.status("off", "stopped")
     finally:
         lst.stop()
     return 0

@@ -15,7 +15,7 @@ from PySide6.QtCore import QLoggingCategory, Qt
 from PySide6.QtGui import QAction, QFont, QIcon, QKeySequence, QShortcut
 from PySide6.QtWidgets import QApplication, QFrame, QMainWindow, QMenu, QStackedWidget, QSystemTrayIcon, QWidget
 
-from . import icons, pieces
+from . import icons, pieces, term
 from .config import Config
 from .pieces import Clickable, IconLabel, elide, hbox, label, retheme_all, vbox
 from .theme import build_qss, tokens_for
@@ -286,7 +286,10 @@ def _already_running() -> bool:
 
 def run(cfg: Config | None = None) -> int:
     cfg = cfg or Config()
+    term.install_excepthook()
+    term.status("loading", "starting…", hold=True)
     if _already_running():
+        term.status("ready", "already running · its window is up")
         return 0
     from PySide6.QtNetwork import QLocalServer
 
@@ -300,6 +303,10 @@ def run(cfg: Config | None = None) -> int:
     app.setQuitOnLastWindowClosed(False)         # the menu bar keeps it alive
     win = MainWindow(cfg)
     win.show()
+    # the window is on screen once the event loop has drawn it: say so then
+    from PySide6.QtCore import QTimer
+    QTimer.singleShot(0, lambda: term.status(
+        "ready", f"ready · pid {os.getpid()} · close the window to keep it in the menu bar, ⌘Q to quit"))
 
     QLocalServer.removeServer(SOCKET)            # a stale socket from a crash
     server = QLocalServer()
@@ -315,4 +322,5 @@ def run(cfg: Config | None = None) -> int:
     server.newConnection.connect(on_connection)
     app.aboutToQuit.connect(win.shutdown)
     app.aboutToQuit.connect(server.close)
+    app.aboutToQuit.connect(lambda: term.status("off", "quit"))
     return app.exec()

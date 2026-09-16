@@ -72,15 +72,15 @@ _vision: bool | None = None
 
 
 def vision_available() -> bool:
-    """Apple's Vision framework, present on any Mac running macOS 10.15+."""
+    """Apple's Vision framework (macOS 10.15+) and its Python binding. Checked
+    without importing them: the import takes half a second, and this is asked
+    from the UI thread when a sheet opens."""
     global _vision
     if _vision is None:
-        try:
-            import Quartz  # noqa: F401
-            import Vision  # noqa: F401
-            _vision = True
-        except Exception:
-            _vision = False
+        import importlib.util
+        _vision = (Path("/System/Library/Frameworks/Vision.framework").exists()
+                   and importlib.util.find_spec("Vision") is not None
+                   and importlib.util.find_spec("Quartz") is not None)
     return _vision
 
 

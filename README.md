@@ -8,9 +8,15 @@ uv tool install git+https://github.com/zkalykov/shotscreen
 shotscreen
 ```
 
-`shotscreen` opens the app: **Crop**, **Text**, **Capture** and **Settings**,
-one page each, with a sidebar (the button before a page's title, or ⌘\,
-folds it to icons). Closing the window keeps shotscreen in the
+`shotscreen` opens the app and the terminal shows one line: `◌ starting…`,
+then `● ready` in green once the window is up (`● listening for ⌥⌥` when the
+capture listener is on, `○ quit` at the end). If something inside the app
+fails, a red `●` line names it and the full trace goes to
+`~/Library/Logs/shotscreen.log`.
+
+The app has **Crop**, **Text**, **Capture** and **Settings**, one page each,
+with a sidebar (the button before a page's title, or ⌘\, folds it to
+icons). Closing the window keeps shotscreen in the
 menu bar (the ⌥ icon), so the next `shotscreen`, or a click on the icon,
 shows it at once; Quit is in that menu, or ⌘Q with the window in front.
 No install? `uvx --from git+https://github.com/zkalykov/shotscreen shotscreen`.

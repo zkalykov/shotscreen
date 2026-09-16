@@ -137,6 +137,8 @@ class Button(QPushButton):
         if kind == "round":
             self.setFixedWidth(self._h)
         self.retheme()
+        if on_click:
+            self.clicked.connect(on_click)
 
     def sizeHint(self):
         s = super().sizeHint()
@@ -145,8 +147,6 @@ class Button(QPushButton):
 
     def minimumSizeHint(self):
         return self.sizeHint()
-        if on_click:
-            self.clicked.connect(on_click)
 
     def set_icon(self, name: str | None):
         self.icon_name = name
@@ -311,6 +311,53 @@ class Row(Clickable):
 
     def set_value(self, text: str):
         elide(self.value, text, 320)
+
+
+class ElideLabel(QLabel):
+    """A label that takes the room it is given and elides its text to fit."""
+
+    def __init__(self, name: str | None = None, align=Qt.AlignRight | Qt.AlignVCenter):
+        super().__init__()
+        if name:
+            self.setObjectName(name)
+        self.full = ""
+        self.setAlignment(align)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+
+    def set_full(self, text: str):
+        self.full = text
+        self._fit()
+
+    def _fit(self):
+        self.setText(self.fontMetrics().elidedText(self.full, Qt.ElideMiddle, max(self.width() - 2, 20)))
+        self.setToolTip(self.full if self.text() != self.full else "")
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._fit()
+
+    def minimumSizeHint(self):
+        return QSize(40, super().minimumSizeHint().height())
+
+
+class Chip(Button):
+    """A tool's setting as a small pill under the title: an icon and the
+    current value; the setting's name is in the tooltip. Opens its sheet."""
+
+    def __init__(self, icon: str, name: str, value: str = "", on_click: Callable | None = None):
+        super().__init__(value, "btn", size="sm", icon=icon, on_click=on_click)
+        self.name_ = name
+        self.full = value
+        self.set_value(value)
+
+    def set_value(self, text: str, tip: str | None = None, width: int = 230):
+        """Show `text` (elided to `width`); the tooltip names the setting and
+        carries `tip`, or the full text."""
+        self.full = text
+        self.setText(self.fontMetrics().elidedText(text, Qt.ElideMiddle, width))
+        full = tip or text
+        self.setToolTip(f"{self.name_}: {full}" if full else self.name_)
 
 
 class Note(WrapLabel):

@@ -10,6 +10,7 @@ from pathlib import Path
 from PySide6.QtCore import QSize, QTimer
 from PySide6.QtWidgets import QWidget
 
+from . import term
 from .capture import PERMISSION_STEPS, PERMISSION_URL, Listener
 from .crop import images_in, list_folders
 from .pieces import Card, Empty, Group, Hero, Page, Row, Sheet, button, hbox, label, vbox
@@ -71,15 +72,18 @@ class CapturePage(Page):
         if self.listener and self.listener.running:
             self.listener.stop()
             self.listener = None
+            term.status("off", "stopped listening")
             self.refresh()
             return
         self.listener = Listener(self.cfg.screenshots_dir, float(self.cfg.get("double_tap_seconds")),
                                  on_capture=self.on_capture, on_error=self.on_error)
         if not self.listener.start():          # the main thread's run loop is Qt's
             self.listener = None
+            term.status("error", "macOS refused the keyboard listener · allow Input Monitoring, then try again")
             self.refresh()
             self.permission_sheet()
             return
+        term.status("ready", f"listening for ⌥⌥ · saving to {home_path(self.cfg.screenshots_dir)}/<today>")
         self.refresh()
 
     def permission_sheet(self):
@@ -93,6 +97,7 @@ class CapturePage(Page):
         subprocess.run(["open", PERMISSION_URL], check=False)
 
     def on_capture(self, path: Path):
+        term.status("ready", f"saved {path.name}")
         self.set_count(f"saved {path.name}")
         QTimer.singleShot(4000, lambda: self.set_count(""))
         self.refresh_recent()
@@ -158,7 +163,7 @@ class CapturePage(Page):
 
     def open_in_crop(self):
         if self.recent_folder:
-            self.win.pages["crop"].load_folder(self.recent_folder)
+            self.win.page("crop").load_folder(self.recent_folder)
             self.win.navigate("crop")
 
     def show_recent_folder(self):

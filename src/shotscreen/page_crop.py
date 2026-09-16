@@ -9,7 +9,7 @@ from PySide6.QtGui import QKeySequence, QShortcut
 
 from .canvas import ImageCanvas
 from .crop import apply_crops, crop_box_for, images_in, output_folder_for
-from .pieces import Badge, Group, Page, Row, button, elide, hbox, label
+from .pieces import Badge, Chip, ElideLabel, Page, button, hbox, label
 from .sheets import ChoiceSheet, DoneSheet, FolderSheet, OutputSheet, home_path
 from .thumbs import ThumbStrip
 from .worker import Worker
@@ -45,11 +45,17 @@ class CropPage(Page):
 
         self.apply_btn = self.add_action(button("Apply crop", "primary", icon="crop", on_click=self.apply))
 
-        g = Group()
-        self.folder_row = g.add(Row("folder", "Folder", "Choose…", on_click=self.choose_folder))
-        self.mode_row = g.add(Row("squares", "Mode", "", on_click=self.choose_mode))
-        self.out_row = g.add(Row("tray", "Output", "", on_click=self.show_output))
-        self.col.addWidget(g)
+        # the tool's settings: one line of chips under the title
+        chips = hbox(spacing=8)
+        self.folder_row = Chip("folder", "Folder", "Choose…", on_click=self.choose_folder)
+        self.mode_row = Chip("squares", "Mode", on_click=self.choose_mode)
+        self.out_row = Chip("tray", "Output", on_click=self.show_output)
+        for c in (self.folder_row, self.mode_row, self.out_row):
+            chips.addWidget(c)
+        chips.addSpacing(8)
+        self.name = ElideLabel("filename")
+        chips.addWidget(self.name, 1)
+        self.col.addLayout(chips)
 
         self.canvas = ImageCanvas()
         self.canvas.empty_text = "Choose a folder, then click a thumbnail"
@@ -67,7 +73,6 @@ class CropPage(Page):
         self.next_btn = button("Next", "ghost", size="sm", on_click=lambda: self.go(1))
         self.next_btn.setLayoutDirection(Qt.RightToLeft)
         self.next_btn.set_icon("chevron-right")
-        self.name = label("", "filename")
         self.status = label("", "status")
         self.clear_btn = button("Clear", "btn", size="sm", on_click=self.clear)
         # Clear and the status at the left; Prev · name · Next at the right
@@ -85,7 +90,6 @@ class CropPage(Page):
         self.canvas.zoomChanged.connect(self._zoom_changed)
         bar.addSpacing(12)
         bar.addWidget(self.prev_btn)
-        bar.addWidget(self.name)
         bar.addWidget(self.next_btn)
         self.col.addLayout(bar)
 
@@ -186,8 +190,8 @@ class CropPage(Page):
     def refresh(self):
         has = bool(self.files)
         self.folder_row.set_value(f"{self.folder.name} · {len(self.files)} images" if self.folder else "Choose…")
-        self.folder_row.setToolTip(str(self.folder) if self.folder else "")
-        self.out_row.set_value(home_path(self.out_dir) if self.out_dir else "")
+        out = self.out_dir
+        self.out_row.set_value(f"{out.parent.name}/{out.name}" if out else "", tip=home_path(out) if out else None, width=200)
         for b in (self.prev_btn, self.next_btn, self.clear_btn, self.apply_btn):
             b.setEnabled(has)
         self.set_count(len(self.files) if has else "")
@@ -201,13 +205,13 @@ class CropPage(Page):
         if not self.files:
             self.canvas.set_image(None)
             self.canvas.norm_rect = None
-            self.name.setText("")
+            self.name.set_full("")
             self.status.setText("Pick a folder of screenshots from the row above." if not self.folder else "")
             return
         if not self.opened:
             self.canvas.set_image(None)
             self.canvas.norm_rect = None
-            self.name.setText(f"{len(self.files)} images")
+            self.name.set_full(f"{len(self.files)} images")
             self.status.setText("")
             self.strip.set_current(-1)
             self.refresh_marks()
@@ -217,7 +221,7 @@ class CropPage(Page):
         rect = self.same_rect if self.mode == "same" else self.rects.get(path)
         self.canvas.norm_rect = rect
         self.canvas.update()
-        elide(self.name, f"{self.idx + 1} / {len(self.files)}   ·   {path.name}", 320)
+        self.name.set_full(f"{self.idx + 1} / {len(self.files)}   ·   {path.name}")
         self.strip.set_current(self.idx)
         self.refresh_marks()
         self.refresh_status()

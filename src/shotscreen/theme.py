@@ -2,7 +2,7 @@
 ground, #2a2a2a cards, soft #323232 insets, off-white ink, one blue accent
 for the primary action and a pink for "working" states. Light is the
 same system in speedlist's greys. The crop canvas keeps its own dark ground
-whatever the theme; its selection is drawn in the accent."""
+whatever the theme; the crop rectangle is drawn in the accent."""
 
 from __future__ import annotations
 
@@ -31,8 +31,7 @@ DARK = dict(
     dim="rgba(0,0,0,0.55)",
 )
 
-CANVAS_BG = (28, 28, 30)
-CANVAS_SEL = (148, 216, 188)   # Vela's mint
+CANVAS_BG = (28, 28, 30)       # the canvas ground, whatever the theme; the crop is drawn in the accent
 
 
 def tokens_for(pref: str, system_dark: bool) -> dict:
