@@ -1,0 +1,232 @@
+"""Crop: pick a folder, drag one rectangle (or one per image), apply."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from PIL import Image
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QKeySequence, QShortcut
+
+from .canvas import ImageCanvas
+from .crop import apply_crops, crop_box_for, images_in, output_folder_for
+from .pieces import Group, Page, Row, button, hbox, label
+from .sheets import ChoiceSheet, DoneSheet, FolderSheet, OutputSheet, home_path
+from .worker import Worker
+
+MODES = [
+    {"key": "same", "icon": "squares", "label": "Same crop for all",
+     "sub": "Draw one rectangle. Apply crops every image in the folder by it."},
+    {"key": "manual", "icon": "pencil", "label": "One by one",
+     "sub": "Draw a rectangle for each image. Next keeps it and moves on; Apply crops each by its own."},
+]
+
+
+class CropPage(Page):
+    def __init__(self, win):
+        super().__init__("Crop", width=None, scrolling=False)
+        self.win, self.cfg = win, win.cfg
+        self.folder: Path | None = None
+        self.files: list[Path] = []
+        self.idx = 0
+        self.mode = self.cfg.get("crop_mode") if self.cfg.get("crop_mode") in ("same", "manual") else "same"
+        self.same_rect = None
+        self.rects: dict[Path, tuple | None] = {}
+        self.worker: Worker | None = None
+
+        self.apply_btn = self.add_action(button("Apply crop", "primary", icon="crop", on_click=self.apply))
+
+        g = Group()
+        self.folder_row = g.add(Row("folder", "Folder", "Choose…", on_click=self.choose_folder))
+        self.mode_row = g.add(Row("squares", "Mode", "", on_click=self.choose_mode))
+        self.out_row = g.add(Row("tray", "Output", "", on_click=self.show_output))
+        self.col.addWidget(g)
+
+        self.canvas = ImageCanvas()
+        self.canvas.empty_text = "Choose a folder to begin"
+        self.canvas.selectionChanged.connect(self.on_selection)
+        self.col.addWidget(self.canvas, 1)
+
+        bar = hbox(spacing=8)
+        self.prev_btn = button("Prev", "ghost", size="sm", icon="chevron-left", on_click=lambda: self.go(-1))
+        self.next_btn = button("Next", "ghost", size="sm", on_click=lambda: self.go(1))
+        self.next_btn.setLayoutDirection(Qt.RightToLeft)
+        self.next_btn.set_icon("chevron-right")
+        self.name = label("", "filename")
+        self.status = label("", "status")
+        self.clear_btn = button("Clear", "btn", size="sm", on_click=self.clear)
+        bar.addWidget(self.prev_btn)
+        bar.addWidget(self.name)
+        bar.addWidget(self.next_btn)
+        bar.addStretch(1)
+        bar.addWidget(self.status)
+        bar.addSpacing(8)
+        bar.addWidget(self.clear_btn)
+        self.col.addLayout(bar)
+
+        for key, fn in ((Qt.Key_Left, lambda: self.go(-1)), (Qt.Key_Right, lambda: self.go(1)),
+                        (Qt.Key_Escape, self.clear)):
+            sc = QShortcut(QKeySequence(key), self)
+            sc.setContext(Qt.WidgetWithChildrenShortcut)
+            sc.activated.connect(fn)
+
+        last = self.cfg.get("last_folder")
+        if last and Path(last).is_dir():
+            self.load_folder(Path(last), remember=False)
+        else:
+            self.refresh()
+
+    # --- folder ---------------------------------------------------------
+    def choose_folder(self):
+        s = FolderSheet(self.win, self.cfg.screenshots_dir, self.folder)
+        if s.open() and s.chosen:
+            self.load_folder(s.chosen)
+
+    def load_folder(self, path: Path, remember: bool = True):
+        self.folder = path
+        self.files = images_in(path)
+        self.idx = 0
+        self.rects = {}
+        if remember:                       # a pick in this tool: remember it, tell the Text tool
+            self.cfg.set("last_folder", str(path))
+            self.win.folder_changed(path)
+        self.refresh()
+
+    def library_changed(self):
+        self.refresh()
+
+    @property
+    def out_dir(self) -> Path | None:
+        if not self.folder:
+            return None
+        return output_folder_for(self.folder, self.cfg.screenshots_dir, self.cfg.cropped_dir)
+
+    # --- mode -----------------------------------------------------------
+    def choose_mode(self):
+        s = ChoiceSheet(self.win, "Mode", MODES, self.mode)
+        if s.open() and s.value != self.mode:
+            self.mode = s.value
+            self.cfg.set("crop_mode", self.mode)
+            if self.mode == "manual" and self.same_rect and self.current and self.rects.get(self.current) is None:
+                self.rects[self.current] = self.same_rect
+            self.show_current()
+
+    def show_output(self):
+        if self.out_dir:
+            OutputSheet(self.win, "Output", self.out_dir,
+                        "Crops are written here, one file per image, with the same names. "
+                        "Originals are never touched.").open()
+
+    # --- navigation -----------------------------------------------------
+    @property
+    def current(self) -> Path | None:
+        return self.files[self.idx] if self.files else None
+
+    def go(self, step: int):
+        if not self.files:
+            return
+        if self.mode == "manual":
+            self.rects[self.current] = self.canvas.norm_rect
+            nxt = self.files[(self.idx + step) % len(self.files)]
+            if self.rects.get(nxt) is None and self.canvas.norm_rect:
+                self.rects[nxt] = self.canvas.norm_rect      # Next keeps the crop and moves on
+        self.idx = (self.idx + step) % len(self.files)
+        self.show_current()
+
+    def clear(self):
+        self.canvas.clear_selection()
+
+    def refresh(self):
+        has = bool(self.files)
+        self.folder_row.set_value(f"{self.folder.name} · {len(self.files)} images" if self.folder else "Choose…")
+        self.folder_row.setToolTip(str(self.folder) if self.folder else "")
+        self.out_row.set_value(home_path(self.out_dir) if self.out_dir else "")
+        for b in (self.prev_btn, self.next_btn, self.clear_btn, self.apply_btn):
+            b.setEnabled(has)
+        self.set_count(len(self.files) if has else "")
+        if self.folder and not has:
+            self.canvas.empty_text = "No images in this folder"
+        self.show_current()
+
+    def show_current(self):
+        self.mode_row.set_value(next(m["label"] for m in MODES if m["key"] == self.mode))
+        if not self.files:
+            self.canvas.set_image(None)
+            self.canvas.norm_rect = None
+            self.name.setText("")
+            self.status.setText("Pick a folder of screenshots from the row above." if not self.folder else "")
+            return
+        path = self.current
+        self.canvas.set_image(path)
+        rect = self.same_rect if self.mode == "same" else self.rects.get(path)
+        self.canvas.norm_rect = rect
+        self.canvas.update()
+        self.name.setText(f"{self.idx + 1} / {len(self.files)}   ·   {path.name}")
+        self.refresh_status()
+
+    # --- selection --------------------------------------------------------
+    def on_selection(self):
+        if not self.files:
+            return
+        if self.mode == "same":
+            self.same_rect = self.canvas.norm_rect
+        else:
+            self.rects[self.current] = self.canvas.norm_rect
+        self.refresh_status()
+
+    def refresh_status(self):
+        if not self.files:
+            return
+        rect = self.canvas.norm_rect
+        size = ""
+        if rect:
+            with Image.open(self.current) as im:
+                box = crop_box_for(rect, im.width, im.height)
+            size = f"{box[2] - box[0]}×{box[3] - box[1]} px" if box else "too small"
+        n = len(self.files)
+        if self.mode == "same":
+            self.status.setText(f"Crop {size} · applies to all {n}" if rect else "Drag a rectangle on the image to set the crop.")
+        else:
+            k = sum(1 for f in self.files if self.rects.get(f))
+            self.status.setText(f"{size + ' · ' if size else ''}set on {k} of {n}" if k else "Drag a rectangle; Next keeps it and moves on.")
+
+    # --- apply ------------------------------------------------------------
+    def apply(self):
+        if not self.files or self.worker:
+            return
+        if self.mode == "same":
+            if not self.same_rect:
+                self.status.setText("Draw a crop rectangle first.")
+                return
+            mapping = {f: self.same_rect for f in self.files}
+        else:
+            self.rects[self.current] = self.canvas.norm_rect
+            mapping = {f: self.rects.get(f) for f in self.files}
+            if not any(mapping.values()):
+                self.status.setText("Draw a crop rectangle on at least one image first.")
+                return
+        out = self.out_dir
+        self.apply_btn.setEnabled(False)
+        self.apply_btn.setText("Cropping…")
+        self.worker = Worker(apply_crops, mapping, out)
+        self.worker.progress.connect(lambda i, n, _: self.set_count(f"{i} / {n}"))
+        self.worker.finished_ok.connect(lambda r: self._done(r, out))
+        self.worker.failed.connect(self._failed)
+        self.worker.start()
+
+    def _reset_button(self):
+        self.worker = None
+        self.apply_btn.setText("Apply crop")
+        self.apply_btn.setEnabled(True)
+        self.set_count(len(self.files))
+
+    def _done(self, result, out: Path):
+        saved, skipped = result
+        self._reset_button()
+        self.win.outputs_changed()
+        DoneSheet(self.win, "Cropped", f"{len(saved)} image{'' if len(saved) == 1 else 's'} cropped",
+                  home_path(out), out if saved else None, skipped).open()
+
+    def _failed(self, msg: str):
+        self._reset_button()
+        self.status.setText(msg)

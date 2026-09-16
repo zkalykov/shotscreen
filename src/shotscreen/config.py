@@ -1,0 +1,95 @@
+"""Where things live and what the person chose.
+
+One JSON file in ~/Library/Application Support/shotscreen/. The *library* is
+the one folder everything sits in:
+
+    <library>/screenshot pics/<date>/   captures (FN_SCREENSHOT_DIR overrides)
+    <library>/cropped pics/<folder>/    crops, originals untouched
+    <library>/text/<folder>/            Markdown, one file per image + one combined
+
+First run: if the current directory already has a "screenshot pics" folder
+(the old layout, the app run from inside it), that directory becomes the
+library, so nothing moves.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+
+APP_DIR = Path.home() / "Library" / "Application Support" / "shotscreen"
+CONFIG_FILE = APP_DIR / "config.json"
+IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".tiff", ".tif", ".heic"}
+
+DEFAULTS = {
+    "library": str(Path.home() / "Pictures" / "shotscreen"),
+    "double_tap_seconds": 0.40,
+    "theme": "system",            # light | dark | system
+    "crop_mode": "same",          # same | manual
+    "ocr_engine": "vision",       # vision | claude
+    "ocr_source": "auto",         # auto | originals | cropped
+    "anthropic_api_key": "",
+    "last_folder": "",
+}
+
+
+class Config:
+    def __init__(self, path: Path = CONFIG_FILE):
+        self.path = path
+        self.data = dict(DEFAULTS)
+        fresh = not path.exists()
+        if not fresh:
+            try:
+                self.data.update(json.loads(path.read_text()))
+            except (OSError, ValueError):
+                pass
+        if fresh and (Path.cwd() / "screenshot pics").is_dir():
+            self.data["library"] = str(Path.cwd())
+
+    # -- persistence ---------------------------------------------------------
+    def save(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self.data, indent=2))
+        os.chmod(tmp, 0o600)          # the file may hold an API key
+        tmp.replace(self.path)
+
+    def get(self, key: str):
+        return self.data.get(key, DEFAULTS.get(key))
+
+    def set(self, key: str, value) -> None:
+        self.data[key] = value
+        self.save()
+
+    # -- folders -------------------------------------------------------------
+    @property
+    def library(self) -> Path:
+        return Path(self.get("library")).expanduser()
+
+    @property
+    def screenshots_dir(self) -> Path:
+        env = os.environ.get("FN_SCREENSHOT_DIR")
+        return Path(env).expanduser() if env else self.library / "screenshot pics"
+
+    @property
+    def cropped_dir(self) -> Path:
+        return self.library / "cropped pics"
+
+    @property
+    def text_dir(self) -> Path:
+        return self.library / "text"
+
+    # -- secrets -------------------------------------------------------------
+    @property
+    def anthropic_api_key(self) -> str:
+        """The shell's ANTHROPIC_API_KEY wins; the saved key is the fallback."""
+        return os.environ.get("ANTHROPIC_API_KEY") or self.get("anthropic_api_key") or ""
+
+    @property
+    def api_key_source(self) -> str:
+        if os.environ.get("ANTHROPIC_API_KEY"):
+            return "env"
+        if self.get("anthropic_api_key"):
+            return "saved"
+        return "none"

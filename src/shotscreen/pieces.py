@@ -1,0 +1,526 @@
+"""The parts every page is built from, drawn the way speedlist draws its
+settings: a 60px title line, an optional hero (a disc, a name, a line under
+it), then a column of grey groups whose rows open a small sheet. A group is a
+12px-cornered card with 4px of padding; its rows are 36px with 8px corners, a
+20px icon, the label, a grey value and a chevron; a sheet is 410 wide with
+24px corners and 20px of padding; a card inside a sheet is 72px with a white
+36px tile."""
+
+from __future__ import annotations
+
+from typing import Callable
+
+from PySide6.QtCore import QEvent, QEventLoop, QObject, QSize, Qt, Signal
+from PySide6.QtWidgets import (
+    QAbstractScrollArea, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton,
+    QScrollArea, QSizePolicy, QVBoxLayout, QWidget,
+)
+
+from . import icons
+
+# the live token set; app.py fills it and swaps it when the theme changes
+T: dict = {}
+
+
+def ink(key: str = "text") -> str:
+    return T.get(key, "#000000")
+
+
+# --- small helpers ----------------------------------------------------------
+
+def hbox(parent=None, spacing=0, margins=(0, 0, 0, 0)) -> QHBoxLayout:
+    l = QHBoxLayout(parent) if parent is not None else QHBoxLayout()
+    l.setSpacing(spacing)
+    l.setContentsMargins(*margins)
+    return l
+
+
+def vbox(parent=None, spacing=0, margins=(0, 0, 0, 0)) -> QVBoxLayout:
+    l = QVBoxLayout(parent) if parent is not None else QVBoxLayout()
+    l.setSpacing(spacing)
+    l.setContentsMargins(*margins)
+    return l
+
+
+def label(text: str = "", name: str | None = None, align=None) -> QLabel:
+    w = QLabel(text)
+    if name:
+        w.setObjectName(name)
+    if align is not None:
+        w.setAlignment(align)
+    w.setAttribute(Qt.WA_TransparentForMouseEvents)
+    return w
+
+
+def elide(w: QLabel, text: str, width: int = 300, mode=Qt.ElideMiddle):
+    w.setText(w.fontMetrics().elidedText(text, mode, width))
+    w.setToolTip(text if len(text) > 32 else "")
+
+
+class IconLabel(QLabel):
+    """A line icon that re-inks itself when the theme changes."""
+
+    def __init__(self, name: str, size: int = 20, color_key: str = "text", stroke: float = 1.7):
+        super().__init__()
+        self.name, self.size_, self.color_key, self.stroke = name, size, color_key, stroke
+        self.setFixedSize(size, size)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.retheme()
+
+    def retheme(self):
+        self.setPixmap(icons.pixmap(self.name, ink(self.color_key), self.size_, self.stroke))
+
+    def set_icon(self, name: str):
+        self.name = name
+        self.retheme()
+
+
+class Button(QPushButton):
+    """A pill. kind: btn (secondary) | primary | danger | ghost | round | seg."""
+
+    def __init__(self, text: str = "", kind: str = "btn", size: str | None = None,
+                 icon: str | None = None, on_click: Callable | None = None):
+        super().__init__(text)
+        self.setObjectName(kind)
+        self.kind, self.icon_name = kind, icon
+        self.setCursor(Qt.PointingHandCursor)
+        if size:
+            self.setProperty("size", size)
+        self.retheme()
+        if on_click:
+            self.clicked.connect(on_click)
+
+    def set_icon(self, name: str | None):
+        self.icon_name = name
+        self.retheme()
+
+    def retheme(self):
+        if self.icon_name:
+            color = "onink" if self.kind == "primary" else "ink2"
+            self.setIcon(icons.icon(self.icon_name, ink(color), 16, 1.8))
+            self.setIconSize(QSize(16, 16))
+
+
+def button(text: str, kind: str = "btn", size: str | None = None, icon: str | None = None,
+           on_click: Callable | None = None) -> Button:
+    return Button(text, kind, size, icon, on_click)
+
+
+def retheme_all(root: QWidget):
+    for w in root.findChildren(QWidget):
+        if hasattr(w, "retheme"):
+            w.retheme()
+    root.style().unpolish(root)
+    root.style().polish(root)
+
+
+class Clickable(QFrame):
+    """A frame that acts as a button: hover state, click signal, keyboard."""
+    clicked = Signal()
+
+    def __init__(self, name: str):
+        super().__init__()
+        self.setObjectName(name)
+        self.setAttribute(Qt.WA_Hover, True)
+        self.setAttribute(Qt.WA_StyledBackground, True)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setFocusPolicy(Qt.TabFocus)
+
+    def mousePressEvent(self, e):
+        e.accept()
+
+    def mouseReleaseEvent(self, e):
+        if (e.button() == Qt.LeftButton and self.isEnabled()
+                and self.rect().contains(e.position().toPoint())):
+            self.clicked.emit()
+
+    def keyPressEvent(self, e):
+        if e.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space):
+            self.clicked.emit()
+        else:
+            super().keyPressEvent(e)
+
+
+# --- the page: title line, column ------------------------------------------
+
+class Page(QWidget):
+    """A page card's inside: the 60px title line with room for a count and
+    actions at the right, then the column (scrolling, or filling the card)."""
+
+    def __init__(self, title: str, width: int | None = 572, scrolling: bool = True):
+        super().__init__()
+        outer = vbox(self)
+        self.titleline = QFrame(objectName="titleline")
+        self.titleline.setFixedHeight(60)
+        tl = hbox(self.titleline, spacing=12, margins=(24, 0, 24, 0))
+        self.title = label(title, "title")
+        self.count = label("", "count")
+        tl.addWidget(self.title)
+        tl.addWidget(self.count)
+        tl.addStretch(1)
+        self.actions = hbox(spacing=8)
+        tl.addLayout(self.actions)
+        outer.addWidget(self.titleline)
+
+        self.column = QWidget()
+        if width:
+            self.column.setMaximumWidth(width)
+        self.col = vbox(self.column, spacing=20)
+        self.col.setAlignment(Qt.AlignTop)
+        if scrolling:
+            self.scroll = QScrollArea()
+            self.scroll.setWidgetResizable(True)
+            self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+            inner = QWidget()
+            il = vbox(inner, margins=(24, 24, 24, 48))
+            il.setAlignment(Qt.AlignHCenter | Qt.AlignTop)
+            il.addWidget(self.column, 1)
+            self.scroll.setWidget(inner)
+            outer.addWidget(self.scroll, 1)
+        else:
+            il = vbox(margins=(24, 20, 24, 20))
+            il.addWidget(self.column, 1)
+            outer.addLayout(il, 1)
+
+    def add_action(self, w: QWidget):
+        self.actions.addWidget(w)
+        return w
+
+    def set_count(self, text):
+        self.count.setText(f"{text:,}" if isinstance(text, int) else (text or ""))
+
+
+class Hero(QWidget):
+    """An 80px disc, a 24px name, a 15px grey line."""
+
+    def __init__(self, icon: str, title: str, sub: str = ""):
+        super().__init__()
+        l = vbox(self, spacing=0)
+        l.setAlignment(Qt.AlignHCenter)
+        disc = QFrame(objectName="disc")
+        dl = hbox(disc)
+        dl.setAlignment(Qt.AlignCenter)
+        self.icon = IconLabel(icon, 32, stroke=1.4)
+        dl.addWidget(self.icon)
+        l.addWidget(disc, 0, Qt.AlignHCenter)
+        l.addSpacing(20)
+        self.title = label(title, "herotitle", Qt.AlignHCenter)
+        self.sub = label(sub, "herosub", Qt.AlignHCenter)
+        self.sub.setWordWrap(True)
+        l.addWidget(self.title)
+        l.addSpacing(4)
+        l.addWidget(self.sub)
+
+
+class Group(QFrame):
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("group")
+        self.l = vbox(self, spacing=1, margins=(4, 4, 4, 4))
+
+    def add(self, row: QWidget):
+        self.l.addWidget(row)
+        return row
+
+
+class Row(Clickable):
+    """A 36px row: a 20px icon, the label, a grey value, a chevron (or an
+    arrow when it opens something outside, nothing when it is plain)."""
+
+    def __init__(self, icon: str, text: str, value: str = "", on_click: Callable | None = None,
+                 external: bool = False, plain: bool = False):
+        super().__init__("row")
+        self.setFixedHeight(36)
+        l = hbox(self, spacing=12, margins=(12, 0, 12, 0))
+        self.icon = IconLabel(icon, 20)
+        self.label = label(text, "rowlabel")
+        self.value = label(value, "rowvalue")
+        l.addWidget(self.icon)
+        l.addWidget(self.label, 1)
+        l.addWidget(self.value)
+        if plain:
+            self.setCursor(Qt.ArrowCursor)
+        else:
+            l.addWidget(IconLabel("arrow-up-right" if external else "chevron-right", 16, "ink4", 2.0))
+        if on_click:
+            self.clicked.connect(on_click)
+
+    def set_value(self, text: str):
+        elide(self.value, text, 320)
+
+
+class Note(QLabel):
+    def __init__(self, text: str):
+        super().__init__(text)
+        self.setObjectName("note")
+        self.setWordWrap(True)
+
+
+class Badge(QLabel):
+    def __init__(self, text: str):
+        super().__init__(text)
+        self.setObjectName("badge")
+        self.setAlignment(Qt.AlignCenter)
+
+
+class Empty(QWidget):
+    """The empty state of a list: a disc, a line, a line under it, one action."""
+
+    def __init__(self, icon: str, title: str, sub: str = "", action: QWidget | None = None,
+                 pad: tuple = (0, 60, 0, 40)):
+        super().__init__()
+        l = vbox(self, margins=pad)
+        l.setAlignment(Qt.AlignHCenter)
+        disc = QFrame(objectName="emptydisc")
+        dl = hbox(disc)
+        dl.setAlignment(Qt.AlignCenter)
+        dl.addWidget(IconLabel(icon, 30, stroke=1.4))
+        l.addWidget(disc, 0, Qt.AlignHCenter)
+        l.addSpacing(20)
+        l.addWidget(label(title, "emptytitle", Qt.AlignHCenter))
+        if sub:
+            s = label(sub, "emptysub", Qt.AlignHCenter)
+            s.setWordWrap(True)
+            s.setMaximumWidth(340)
+            l.addSpacing(6)
+            l.addWidget(s, 0, Qt.AlignHCenter)
+        if action:
+            l.addSpacing(24)
+            l.addWidget(action, 0, Qt.AlignHCenter)
+
+
+# --- cards (inside sheets) --------------------------------------------------
+
+class Card(Clickable):
+    """A white 36px tile, a title with a line under it, and whatever belongs
+    at the right (a check, a badge, a button)."""
+
+    def __init__(self, icon: str, title: str, sub: str = "", right: QWidget | None = None,
+                 on_click: Callable | None = None, selected: bool = False):
+        super().__init__("cardbtn")
+        self.setMinimumHeight(72)
+        self.setProperty("selected", "true" if selected else "false")
+        l = hbox(self, spacing=16, margins=(16, 12, 16, 12))
+        tile = QFrame(objectName="tile")
+        tl = hbox(tile)
+        tl.setAlignment(Qt.AlignCenter)
+        self.icon = IconLabel(icon, 20)
+        tl.addWidget(self.icon)
+        l.addWidget(tile, 0, Qt.AlignVCenter)
+        col = vbox(spacing=1)
+        col.addStretch(1)
+        self.title = label(title, "cardtitle")
+        col.addWidget(self.title)
+        self.sub = label(sub, "cardsub")
+        self.sub.setWordWrap(True)
+        col.addWidget(self.sub)
+        col.addStretch(1)
+        self.sub.setVisible(bool(sub))
+        l.addLayout(col, 1)
+        self.right_box = hbox(spacing=6)
+        l.addLayout(self.right_box)
+        if right is not None:
+            self.right_box.addWidget(right)
+        if on_click:
+            self.clicked.connect(on_click)
+        else:
+            self.setCursor(Qt.ArrowCursor)
+            self.setAttribute(Qt.WA_Hover, False)
+
+    def set_selected(self, on: bool):
+        self.setProperty("selected", "true" if on else "false")
+        self.style().unpolish(self)
+        self.style().polish(self)
+
+
+def check_glyph() -> IconLabel:
+    return IconLabel("check", 20, "text", 2.0)
+
+
+class Field(QLineEdit):
+    def __init__(self, placeholder: str = "", password: bool = False):
+        super().__init__()
+        self.setObjectName("field")
+        self.setPlaceholderText(placeholder)
+        if password:
+            self.setEchoMode(QLineEdit.Password)
+
+
+class Search(QWidget):
+    """A rounded grey field with the glass at the left."""
+    textChanged = Signal(str)
+
+    def __init__(self, placeholder: str = "Search"):
+        super().__init__()
+        self.setFixedHeight(36)
+        self.edit = QLineEdit(self)
+        self.edit.setObjectName("search")
+        self.edit.setPlaceholderText(placeholder)
+        self.edit.setClearButtonEnabled(True)
+        self.edit.textChanged.connect(self.textChanged)
+        self.glass = IconLabel("search", 16, "ink4", 2.0)
+        self.glass.setParent(self)
+        self.glass.move(12, 10)
+        self.glass.raise_()
+
+    def resizeEvent(self, e):
+        self.edit.setGeometry(0, 0, self.width(), 36)
+
+    def text(self) -> str:
+        return self.edit.text()
+
+
+class Segments(QWidget):
+    """A row of small pills, one on at a time."""
+    changed = Signal(object)
+
+    def __init__(self, options: list[tuple[str, object]], value=None):
+        super().__init__()
+        l = hbox(self, spacing=2)
+        self.buttons = []
+        for text, val in options:
+            b = button(text, "seg")
+            b.setCheckable(True)
+            b.setChecked(val == value)
+            b.clicked.connect(lambda _=False, v=val: self._pick(v))
+            self.buttons.append((b, val))
+            l.addWidget(b)
+        l.addStretch(1)
+        self.value = value
+
+    def _pick(self, val):
+        self.value = val
+        for b, v in self.buttons:
+            b.setChecked(v == val)
+        self.changed.emit(val)
+
+
+# --- the sheet a row opens --------------------------------------------------
+
+class Sheet(QWidget):
+    """A dim over the window with the sheet centred on it: title at the left,
+    a round close at the right, cards below. Escape, the close, or a click on
+    the dim closes it. `open()` runs it and returns 1 (accepted) or 0."""
+
+    def __init__(self, win: QWidget, title: str, sub: str = "", width: int = 410):
+        self.win = win.window()
+        super().__init__(self.win.centralWidget())
+        self.setObjectName("overlay")
+        self.setAttribute(Qt.WA_StyledBackground, True)
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.hide()
+        self.result = 0
+        self.loop = QEventLoop(self)
+
+        self.frame = QFrame(self, objectName="sheet")
+        self.frame.setFixedWidth(width)
+        fl = vbox(self.frame, margins=(20, 20, 20, 20))
+        head = hbox(spacing=12)
+        tl = hbox(spacing=8)
+        tl.setAlignment(Qt.AlignVCenter)
+        self.title = label(title, "sheettitle")
+        tl.addWidget(self.title)
+        self.sub = label(sub, "sheetsub")
+        tl.addWidget(self.sub)
+        self.sub.setVisible(bool(sub))
+        head.addLayout(tl, 1)
+        self.close_btn = button("", "round", icon="x", on_click=self.reject)
+        head.addWidget(self.close_btn)
+        fl.addLayout(head)
+        fl.addSpacing(20)
+        # The body is sized by hand (see _place): wrapped text needs its
+        # height measured at the sheet's width, which a resizable scroll
+        # area never does before it is shown.
+        self.scroll = QScrollArea()
+        self.scroll.setWidgetResizable(False)
+        self.scroll.setSizeAdjustPolicy(QAbstractScrollArea.AdjustToContents)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.scroll.setFrameShape(QFrame.NoFrame)
+        self.inner = QWidget()
+        self.body = vbox(self.inner, spacing=8)
+        self.body.setAlignment(Qt.AlignTop)
+        self.scroll.setWidget(self.inner)
+        fl.addWidget(self.scroll)
+        self.win.installEventFilter(self)
+
+    def add(self, w: QWidget):
+        self.body.addWidget(w)
+        return w
+
+    def add_layout(self, l):
+        self.body.addLayout(l)
+        return l
+
+    def clear(self):
+        while self.body.count():
+            item = self.body.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
+
+    def _size_body(self, width: int) -> int:
+        lay = self.inner.layout()
+        self.inner.setFixedWidth(width)
+        h = lay.totalHeightForWidth(width) if lay.hasHeightForWidth() else lay.totalSizeHint().height()
+        self.inner.setFixedHeight(max(h, 1))
+        return h
+
+    def _place(self):
+        area = self.parentWidget().rect()
+        self.setGeometry(area)
+        max_h = int(area.height() * 0.85)
+        head_h = 20 + 30 + 20 + 20 + 2            # padding, title line, gap, padding, border
+        inner_w = self.frame.width() - 40 - 2
+        body_h = self._size_body(inner_w)
+        if body_h > max_h - head_h:               # taller than fits: a scrollbar, and room for it
+            self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOn)
+            body_h = self._size_body(inner_w - 8)
+        else:
+            self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.frame.setMaximumHeight(max_h)
+        self.frame.adjustSize()
+        self.frame.move((area.width() - self.frame.width()) // 2,
+                        (area.height() - self.frame.height()) // 2)
+
+    def relayout(self):
+        """Call after the body changed while the sheet is open."""
+        if self.isVisible():
+            self._place()
+
+    def open(self) -> int:
+        self._place()
+        self.show()
+        self.raise_()
+        self.setFocus()
+        self.loop.exec()
+        return self.result
+
+    def _finish(self, result: int):
+        if not self.loop.isRunning():
+            return
+        self.result = result
+        self.hide()
+        self.loop.quit()
+        self.win.removeEventFilter(self)
+        self.deleteLater()
+
+    def accept(self):
+        self._finish(1)
+
+    def reject(self):
+        self._finish(0)
+
+    def eventFilter(self, obj: QObject, e: QEvent):
+        if obj is self.win and e.type() == QEvent.Resize and self.isVisible():
+            self._place()
+        return False
+
+    def mousePressEvent(self, e):
+        if not self.frame.geometry().contains(e.position().toPoint()):
+            self.reject()
+
+    def keyPressEvent(self, e):
+        if e.key() == Qt.Key_Escape:
+            self.reject()
+        else:
+            super().keyPressEvent(e)

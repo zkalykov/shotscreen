@@ -1,0 +1,41 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "shotscreen"
+version = "0.2.0"
+description = "Double-tap Option to screenshot, batch-crop the shots, and turn them into Markdown. macOS."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "zkalykov" }]
+keywords = ["screenshot", "crop", "ocr", "markdown", "macos"]
+classifiers = [
+    "Environment :: MacOS X",
+    "Operating System :: MacOS",
+    "Programming Language :: Python :: 3",
+    "Topic :: Multimedia :: Graphics :: Capture :: Screen Capture",
+]
+
+dependencies = [
+    # The window: sidebar, page card, crop canvas. Essentials only (no Addons).
+    "PySide6-Essentials>=6.6",
+    # Cropping and saving images.
+    "Pillow>=10",
+    # The Option double-tap listener (CGEventTap) and image loading for OCR.
+    'pyobjc-framework-Quartz>=10 ; sys_platform == "darwin"',
+    # Apple's on-device text recognition (the same engine as Live Text).
+    'pyobjc-framework-Vision>=10 ; sys_platform == "darwin"',
+    # Optional "polish with Claude" step in the Text tool; only used with a key.
+    "anthropic>=1.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/zkalykov/shotscreen"
+
+[project.scripts]
+shotscreen = "shotscreen.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/shotscreen"]
