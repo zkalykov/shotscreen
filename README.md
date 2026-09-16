@@ -42,6 +42,11 @@ a `screenshot pics/` inside):
    in one-by-one mode a check marks the images that have their own
    rectangle. ◀ ▶ or the arrow keys also move; Esc clears the rectangle.
 
+Nothing is decoded until you ask: the page opens with the strip only, an
+image loads when you click its thumbnail (or press Next), and thumbnails
+load only for the tiles in view, cached under ~/Library/Caches/shotscreen
+so a folder seen before shows at once.
+
 The rectangle is kept as fractions of the image, so it lands on the same
 relative area of every shot.
 

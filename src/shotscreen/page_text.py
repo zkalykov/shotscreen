@@ -55,6 +55,7 @@ class TextPage(Page):
         self.folder: Path | None = None
         self.files: list[Path] = []
         self.idx = 0
+        self.opened = False                # no image is decoded until one is clicked
         self.worker: Worker | None = None
 
         # title line: the view switch, then the one primary action
@@ -75,14 +76,14 @@ class TextPage(Page):
         self.split = QSplitter(Qt.Horizontal)
         self.split.setChildrenCollapsible(False)
         self.image = ImageCanvas(interactive=False)
-        self.image.empty_text = "Choose a folder to begin"
+        self.image.empty_text = "Choose a folder, then click a thumbnail"
         self.split.addWidget(self.image)
         pane = QWidget()
         pl = vbox(pane)
         self.preview = QTextEdit()
         self.preview.setObjectName("preview")
         self.preview.setReadOnly(True)
-        self.preview.setPlaceholderText("Not converted yet. Press Convert this one, or Convert all.")
+        self.preview.setPlaceholderText("Not converted yet.")
         pl.addWidget(self.preview)
         self.split.addWidget(pane)
         self.split.setStretchFactor(0, 1)
@@ -150,7 +151,7 @@ class TextPage(Page):
     def choose_folder(self):
         s = FolderSheet(self.win, self.cfg.screenshots_dir, self.folder)
         if s.open() and s.chosen:
-            self.set_folder(s.chosen)
+            self.set_folder(s.chosen, open_first=True)
             self.cfg.set("last_folder", str(s.chosen))
             self.win.folder_changed(s.chosen)
 
@@ -173,10 +174,11 @@ class TextPage(Page):
                         "One .md per image, plus one combined file for the whole folder next to it.").open()
 
     # --- files --------------------------------------------------------------
-    def set_folder(self, folder: Path | None):
+    def set_folder(self, folder: Path | None, open_first: bool = False):
         self.folder = folder
         self.files = []
         self.idx = 0
+        self.opened = False
         self.using_cropped = False
         if folder:
             cropped = output_folder_for(folder, self.cfg.screenshots_dir, self.cfg.cropped_dir)
@@ -185,6 +187,7 @@ class TextPage(Page):
                 self.files, self.using_cropped = crops, True
             else:
                 self.files = images_in(folder)
+        self.opened = open_first and bool(self.files)
         self.strip.set_files(self.files)
         self.refresh()
 
@@ -202,13 +205,17 @@ class TextPage(Page):
         return markdown_path_for(f, self.cfg.text_dir, self.folder.name)
 
     def go(self, step):
-        if self.files:
+        if not self.files:
+            return
+        if self.opened:
             self.idx = (self.idx + step) % len(self.files)
-            self.show_current()
+        self.opened = True                 # the first press just opens the current one
+        self.show_current()
 
     def jump(self, i: int):
         if 0 <= i < len(self.files):
             self.idx = i
+            self.opened = True
             self.show_current()
 
     def refresh(self):
@@ -225,8 +232,10 @@ class TextPage(Page):
         for b in (self.prev_btn, self.next_btn, self.one_btn, self.all_btn):
             b.setEnabled(has and not self.worker)
         self.set_count(len(self.files) if has else "")
-        if self.folder and not has:
-            self.image.empty_text = "No images in this folder" if self.source != "cropped" else "This folder has no crops yet"
+        self.image.empty_text = (("No images in this folder" if self.source != "cropped" else "This folder has no crops yet")
+                                 if self.folder and not has
+                                 else "Click a thumbnail below to open it" if has
+                                 else "Choose a folder, then click a thumbnail")
         self.show_current()
 
     def show_current(self):
@@ -236,6 +245,14 @@ class TextPage(Page):
             self.preview.setPlainText("")
             self.status.setText("Pick a folder of screenshots from the row above." if not self.folder else "")
             self.strip.set_marks(set())
+            return
+        if not self.opened:
+            self.image.set_image(None)
+            self.preview.setPlainText("")
+            self.name.setText(f"{len(self.files)} images")
+            self.status.setText("")
+            self.strip.set_current(-1)
+            self.strip.set_marks({i for i, p in enumerate(self.files) if self.md_path(p).exists()})
             return
         f = self.current
         self.image.set_image(f)
@@ -295,6 +312,9 @@ class TextPage(Page):
 
     def convert_current(self):
         if not self.files or self.worker:
+            return
+        if not self.opened:
+            self.status.setText("Click a thumbnail to open an image first.")
             return
         key = self._ready()
         if key is None:

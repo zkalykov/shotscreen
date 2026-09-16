@@ -38,6 +38,7 @@ class CropPage(Page):
         self.files: list[Path] = []
         self.idx = 0
         self.mode = self.cfg.get("crop_mode") if self.cfg.get("crop_mode") in ("same", "manual") else "same"
+        self.opened = False                # no image is decoded until one is clicked
         self.same_rect = None
         self.rects: dict[Path, tuple | None] = {}
         self.worker: Worker | None = None
@@ -51,7 +52,7 @@ class CropPage(Page):
         self.col.addWidget(g)
 
         self.canvas = ImageCanvas()
-        self.canvas.empty_text = "Choose a folder to begin"
+        self.canvas.empty_text = "Choose a folder, then click a thumbnail"
         self.canvas.selectionChanged.connect(self.on_selection)
         self.col.addWidget(self.canvas, 1)
 
@@ -102,6 +103,7 @@ class CropPage(Page):
         self.files = images_in(path)
         self.idx = 0
         self.rects = {}
+        self.opened = remember and bool(self.files)   # picked here: open the first; otherwise wait for a click
         self.strip.set_files(self.files)
         if remember:                       # a pick in this tool: remember it, tell the Text tool
             self.cfg.set("last_folder", str(path))
@@ -141,6 +143,10 @@ class CropPage(Page):
     def go(self, step: int):
         if not self.files:
             return
+        if not self.opened:                # the first press just opens the current one
+            self.opened = True
+            self.show_current()
+            return
         if self.mode == "manual":
             self.rects[self.current] = self.canvas.norm_rect
             nxt = self.files[(self.idx + step) % len(self.files)]
@@ -150,7 +156,13 @@ class CropPage(Page):
         self.show_current()
 
     def jump(self, i: int):
-        if 0 <= i < len(self.files) and i != self.idx:
+        if not (0 <= i < len(self.files)):
+            return
+        if not self.opened or i == self.idx:
+            self.opened = True
+            self.idx = i
+            self.show_current()
+        else:
             self.go(i - self.idx)
 
     def clear(self):
@@ -170,8 +182,9 @@ class CropPage(Page):
         for b in (self.prev_btn, self.next_btn, self.clear_btn, self.apply_btn):
             b.setEnabled(has)
         self.set_count(len(self.files) if has else "")
-        if self.folder and not has:
-            self.canvas.empty_text = "No images in this folder"
+        self.canvas.empty_text = ("No images in this folder" if self.folder and not has
+                                  else "Click a thumbnail below to open it" if has
+                                  else "Choose a folder, then click a thumbnail")
         self.show_current()
 
     def show_current(self):
@@ -181,6 +194,14 @@ class CropPage(Page):
             self.canvas.norm_rect = None
             self.name.setText("")
             self.status.setText("Pick a folder of screenshots from the row above." if not self.folder else "")
+            return
+        if not self.opened:
+            self.canvas.set_image(None)
+            self.canvas.norm_rect = None
+            self.name.setText(f"{len(self.files)} images")
+            self.status.setText("")
+            self.strip.set_current(-1)
+            self.refresh_marks()
             return
         path = self.current
         self.canvas.set_image(path)
@@ -228,6 +249,9 @@ class CropPage(Page):
 
     def apply(self):
         if not self.files or self.worker:
+            return
+        if not self.opened:
+            self.status.setText("Click a thumbnail to open an image, then draw the crop.")
             return
         rect = self.canvas.norm_rect
         if self.mode == "manual":

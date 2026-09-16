@@ -1,38 +1,104 @@
-"""Thumbnails: a background loader, a tile, a strip of tiles (Crop, Text)
-and a captioned card (Capture). Images decode off the UI thread; a tile
-shows a soft placeholder until its picture arrives."""
+"""Thumbnails, loaded only when they are needed and only once.
+
+A strip or grid asks its worker for the tiles that are on screen; the worker
+decodes them off the UI thread, cache first: every thumbnail is kept as a
+small JPEG under ~/Library/Caches/shotscreen/thumbs, so a folder seen before
+costs almost nothing to show again."""
 
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 
-from PySide6.QtCore import QRectF, QSize, Qt, QThread, Signal
+from PySide6.QtCore import QMutex, QRectF, QSize, Qt, QThread, QTimer, QWaitCondition, Signal
 from PySide6.QtGui import QColor, QImage, QImageReader, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import QScrollArea, QWidget
 
 from . import icons
 from .pieces import hbox, ink, label, vbox
 
+CACHE_DIR = Path.home() / "Library" / "Caches" / "shotscreen" / "thumbs"
 
-class ThumbLoader(QThread):
+
+def load_thumb(path: Path, size: QSize) -> QImage:
+    """The thumbnail for a file at this size: from the cache, or decoded and cached."""
+    try:
+        st = path.stat()
+    except OSError:
+        return QImage()
+    key = hashlib.sha1(f"{path.resolve()}|{st.st_mtime_ns}|{st.st_size}|{size.width()}x{size.height()}".encode()).hexdigest()
+    cached = CACHE_DIR / f"{key}.jpg"
+    if cached.exists():
+        img = QImage(str(cached))
+        if not img.isNull():
+            return img
+    r = QImageReader(str(path))
+    r.setAutoTransform(True)
+    s = r.size()
+    if s.isValid():
+        r.setScaledSize(s.scaled(size, Qt.KeepAspectRatioByExpanding))
+    img = r.read()
+    if not img.isNull():
+        try:
+            CACHE_DIR.mkdir(parents=True, exist_ok=True)
+            img.save(str(cached), "JPEG", 85)
+        except OSError:
+            pass
+    return img
+
+
+class ThumbWorker(QThread):
+    """One queue of tile indices per strip or grid; decodes them in order."""
     ready = Signal(int, int, QImage)     # generation, index, image
 
-    def __init__(self, gen: int, files: list[Path], size: QSize):
+    def __init__(self):
         super().__init__()
-        self.gen, self.files, self.size = gen, list(files), size
+        self._lock = QMutex()
+        self._wake = QWaitCondition()
+        self._queue: list[int] = []
+        self._gen = 0
+        self._files: list[Path] = []
+        self._size = QSize(1, 1)
+        self._quit = False
+
+    def reset(self, gen: int, files: list[Path], size: QSize):
+        self._lock.lock()
+        self._gen, self._files, self._size = gen, list(files), QSize(size)
+        self._queue.clear()
+        self._lock.unlock()
+
+    def request(self, indices):
+        self._lock.lock()
+        for i in indices:
+            if i not in self._queue:
+                self._queue.append(i)
+        self._wake.wakeAll()
+        self._lock.unlock()
+        if not self.isRunning():
+            self.start()
+
+    def stop(self):
+        self._lock.lock()
+        self._quit = True
+        self._wake.wakeAll()
+        self._lock.unlock()
+        self.wait(1500)
 
     def run(self):
-        for i, f in enumerate(self.files):
-            if self.isInterruptionRequested():
+        while True:
+            self._lock.lock()
+            while not self._queue and not self._quit:
+                self._wake.wait(self._lock)
+            if self._quit:
+                self._lock.unlock()
                 return
-            r = QImageReader(str(f))
-            r.setAutoTransform(True)
-            s = r.size()
-            if s.isValid():
-                r.setScaledSize(s.scaled(self.size, Qt.KeepAspectRatioByExpanding))
-            img = r.read()
-            if not img.isNull():
-                self.ready.emit(self.gen, i, img)
+            i = self._queue.pop(0)
+            gen, files, size = self._gen, self._files, self._size
+            self._lock.unlock()
+            if i < len(files):
+                img = load_thumb(files[i], size)
+                if not img.isNull():
+                    self.ready.emit(gen, i, img)
 
 
 class ThumbTile(QWidget):
@@ -94,13 +160,51 @@ class ThumbTile(QWidget):
                          QRectF(0, 0, 20, 20))
 
 
-class ThumbStrip(QWidget):
-    """A horizontal strip of tiles for a folder of images."""
+class _Loads:
+    """What a strip and a grid share: a worker, a generation, delivery."""
+
+    def _init_loads(self, size: QSize):
+        self.tile_size = size
+        self.gen = 0
+        self.worker = ThumbWorker()
+        self.worker.ready.connect(self._got)
+        self.loaded: set[int] = set()
+
+    def _tiles(self) -> list[ThumbTile]:
+        raise NotImplementedError
+
+    def _got(self, gen: int, i: int, img: QImage):
+        tiles = self._tiles()
+        if gen != self.gen or i >= len(tiles):
+            return
+        pix = QPixmap.fromImage(img)
+        pix.setDevicePixelRatio(self.devicePixelRatioF() or 2.0)
+        tiles[i].set_pixmap(pix)
+        self.loaded.add(i)
+
+    def _reset_loads(self, files: list[Path]):
+        self.gen += 1
+        self.loaded = set()
+        dpr = self.devicePixelRatioF() or 2.0
+        self.worker.reset(self.gen, files, self.tile_size * dpr)
+
+    def _want(self, indices):
+        need = [i for i in indices if i not in self.loaded]
+        if need:
+            self.worker.request(need)
+
+    def stop(self):
+        self.worker.stop()
+
+
+class ThumbStrip(QWidget, _Loads):
+    """A horizontal strip of tiles for a folder of images. Only the tiles in
+    view (plus a couple either side) are decoded."""
     picked = Signal(int)
 
     def __init__(self, height: int = 60):
         super().__init__()
-        self.tile_size = QSize(int(height * 1.6), height)
+        self._init_loads(QSize(int(height * 1.6), height))
         self.setFixedHeight(height + 4 + 8)
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
@@ -113,13 +217,16 @@ class ThumbStrip(QWidget):
         self.scroll.setWidget(self.inner)
         vbox(self).addWidget(self.scroll)
         self.tiles: list[ThumbTile] = []
-        self.gen = 0
-        self.loaders: list[ThumbLoader] = []
+        self._debounce = QTimer(self)
+        self._debounce.setSingleShot(True)
+        self._debounce.setInterval(60)
+        self._debounce.timeout.connect(self.load_visible)
+        self.scroll.horizontalScrollBar().valueChanged.connect(lambda _: self._debounce.start())
+
+    def _tiles(self):
+        return self.tiles
 
     def set_files(self, files: list[Path]):
-        self.gen += 1
-        for ld in self.loaders:
-            ld.requestInterruption()
         for t in self.tiles:
             t.deleteLater()
         self.tiles = []
@@ -128,20 +235,26 @@ class ThumbStrip(QWidget):
             t.clicked.connect(lambda i=i: self.picked.emit(i))
             self.row.addWidget(t)
             self.tiles.append(t)
-        if files:
-            dpr = self.devicePixelRatioF() or 2.0
-            ld = ThumbLoader(self.gen, files, self.tile_size * dpr)
-            ld.ready.connect(self._got)
-            ld.finished.connect(lambda ld=ld: self.loaders.remove(ld) if ld in self.loaders else None)
-            self.loaders.append(ld)
-            ld.start()
+        self._reset_loads(files)
+        self._debounce.start()
 
-    def _got(self, gen: int, i: int, img: QImage):
-        if gen != self.gen or i >= len(self.tiles):
+    def load_visible(self):
+        if not self.isVisible() or not self.tiles:
             return
-        pix = QPixmap.fromImage(img)
-        pix.setDevicePixelRatio(self.devicePixelRatioF() or 2.0)
-        self.tiles[i].set_pixmap(pix)
+        x0 = self.scroll.horizontalScrollBar().value()
+        x1 = x0 + self.scroll.viewport().width()
+        step = self.tile_size.width() + 6
+        first = max(0, x0 // step - 2)
+        last = min(len(self.tiles) - 1, x1 // step + 2)
+        self._want(range(first, last + 1))
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        self._debounce.start()
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._debounce.start()
 
     def set_current(self, idx: int):
         for i, t in enumerate(self.tiles):
@@ -152,11 +265,6 @@ class ThumbStrip(QWidget):
     def set_marks(self, marked: set[int]):
         for i, t in enumerate(self.tiles):
             t.set_state(marked=(i in marked))
-
-    def stop(self):
-        for ld in self.loaders:
-            ld.requestInterruption()
-            ld.wait(500)
 
 
 class ThumbCard(QWidget):
@@ -174,49 +282,36 @@ class ThumbCard(QWidget):
         self.setFixedWidth(size.width())
 
 
-class ThumbGrid(QWidget):
-    """Captioned cards in rows of `columns`, loaded together."""
+class ThumbGrid(QWidget, _Loads):
+    """Captioned cards in rows of `columns`; loaded when the grid is shown."""
     picked = Signal(int)
 
     def __init__(self, tile: QSize, columns: int = 3, gap: int = 10):
         super().__init__()
         from PySide6.QtWidgets import QGridLayout
-        self.tile, self.columns = tile, columns
+        self._init_loads(tile)
+        self.columns = tile and columns
         self.grid = QGridLayout(self)
         self.grid.setSpacing(gap)
         self.grid.setContentsMargins(0, 0, 0, 0)
         self.cards: list[ThumbCard] = []
-        self.gen = 0
-        self.loaders: list[ThumbLoader] = []
+
+    def _tiles(self):
+        return [c.tile for c in self.cards]
 
     def set_files(self, files: list[Path], captions: list[str]):
-        self.gen += 1
-        for ld in self.loaders:
-            ld.requestInterruption()
         for c in self.cards:
             c.deleteLater()
         self.cards = []
         for i, (f, cap) in enumerate(zip(files, captions)):
-            c = ThumbCard(self.tile, cap)
+            c = ThumbCard(self.tile_size, cap)
             c.clicked.connect(lambda i=i: self.picked.emit(i))
             self.grid.addWidget(c, i // self.columns, i % self.columns)
             self.cards.append(c)
-        if files:
-            dpr = self.devicePixelRatioF() or 2.0
-            ld = ThumbLoader(self.gen, files, self.tile * dpr)
-            ld.ready.connect(self._got)
-            ld.finished.connect(lambda ld=ld: self.loaders.remove(ld) if ld in self.loaders else None)
-            self.loaders.append(ld)
-            ld.start()
+        self._reset_loads(files)
+        if self.isVisible():
+            self._want(range(len(self.cards)))
 
-    def _got(self, gen: int, i: int, img: QImage):
-        if gen != self.gen or i >= len(self.cards):
-            return
-        pix = QPixmap.fromImage(img)
-        pix.setDevicePixelRatio(self.devicePixelRatioF() or 2.0)
-        self.cards[i].tile.set_pixmap(pix)
-
-    def stop(self):
-        for ld in self.loaders:
-            ld.requestInterruption()
-            ld.wait(500)
+    def showEvent(self, e):
+        super().showEvent(e)
+        self._want(range(len(self.cards)))
