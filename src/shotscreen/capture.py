@@ -20,9 +20,6 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-import Quartz
-
-OPTION_FLAG = Quartz.kCGEventFlagMaskAlternate
 PERMISSION_URL = "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent"
 PERMISSION_STEPS = (
     "Open System Settings → Privacy & Security → Input Monitoring, turn on the "
@@ -61,12 +58,13 @@ class Listener:
         return self._tap is not None
 
     def _handle(self, proxy, event_type, event, refcon):
+        Quartz = self._q
         if event_type in (Quartz.kCGEventTapDisabledByTimeout,
                           Quartz.kCGEventTapDisabledByUserInput):
             if self._tap is not None:
                 Quartz.CGEventTapEnable(self._tap, True)   # macOS paused us; resume
             return event
-        opt_down = bool(Quartz.CGEventGetFlags(event) & OPTION_FLAG)
+        opt_down = bool(Quartz.CGEventGetFlags(event) & Quartz.kCGEventFlagMaskAlternate)
         if opt_down and not self._opt_was_down:            # up → down = a press
             now = time.monotonic()
             if now - self._last_opt_down <= self.double_tap_seconds:
@@ -86,6 +84,8 @@ class Listener:
     def start(self, run_loop=None) -> bool:
         if self._tap is not None:
             return True
+        import Quartz                      # the slow import, only now
+        self._q = Quartz
         tap = Quartz.CGEventTapCreate(
             Quartz.kCGSessionEventTap,
             Quartz.kCGHeadInsertEventTap,
@@ -106,6 +106,7 @@ class Listener:
     def stop(self) -> None:
         if self._tap is None:
             return
+        Quartz = self._q
         Quartz.CGEventTapEnable(self._tap, False)
         if self._source is not None and self._loop is not None:
             Quartz.CFRunLoopRemoveSource(self._loop, self._source, Quartz.kCFRunLoopCommonModes)
@@ -129,7 +130,7 @@ def run_headless(screenshots_dir: Path, double_tap_seconds: float) -> int:
         subprocess.run(["open", PERMISSION_URL], check=False)
         return 1
     try:
-        Quartz.CFRunLoopRun()
+        lst._q.CFRunLoopRun()
     except KeyboardInterrupt:
         print("\n  Bye 👋")
     finally:

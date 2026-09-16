@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PIL import Image
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QKeySequence, QShortcut
 
@@ -209,9 +208,9 @@ class CropPage(Page):
             return
         rect = self.canvas.norm_rect
         size = ""
-        if rect:
-            with Image.open(self.current) as im:
-                box = crop_box_for(rect, im.width, im.height)
+        if rect and self.canvas.image_size():
+            w, h = self.canvas.image_size()
+            box = crop_box_for(rect, w, h)
             size = f"{box[2] - box[0]}×{box[3] - box[1]} px" if box else "too small"
         n = len(self.files)
         if self.mode == "same":

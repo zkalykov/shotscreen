@@ -73,10 +73,9 @@ class CapturePage(Page):
             self.listener = None
             self.refresh()
             return
-        import Quartz
         self.listener = Listener(self.cfg.screenshots_dir, float(self.cfg.get("double_tap_seconds")),
                                  on_capture=self.on_capture, on_error=self.on_error)
-        if not self.listener.start(Quartz.CFRunLoopGetMain()):
+        if not self.listener.start():          # the main thread's run loop is Qt's
             self.listener = None
             self.refresh()
             self.permission_sheet()

@@ -9,7 +9,10 @@ shotscreen
 ```
 
 `shotscreen` opens the app: **Crop**, **Text**, **Capture** and **Settings**,
-one page each, with a sidebar. No install? `uvx --from git+https://github.com/zkalykov/shotscreen shotscreen`.
+one page each, with a sidebar. Closing the window keeps shotscreen in the
+menu bar (the ⌥ icon), so the next `shotscreen`, or a click on the icon,
+shows it at once; Quit is in that menu, or ⌘Q with the window in front.
+No install? `uvx --from git+https://github.com/zkalykov/shotscreen shotscreen`.
 
 ## The library
 

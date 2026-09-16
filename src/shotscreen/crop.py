@@ -8,8 +8,6 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from PIL import Image
-
 from .config import IMAGE_EXTS
 
 Rect = tuple[float, float, float, float]   # (fx0, fy0, fx1, fy1), fractions 0..1
@@ -120,6 +118,8 @@ def output_folder_for(source_folder: Path, screenshots_dir: Path, cropped_dir: P
 def apply_crops(rects: dict[Path, Rect | None], out_dir: Path, progress=None):
     """Crop each file by its own rect into out_dir. Originals are never touched.
     Returns (saved_paths, skipped) where skipped is a list of (path, reason)."""
+    from PIL import Image          # the slow import, only when cropping
+
     saved, skipped = [], []
     total = len(rects)
     for i, (path, rect) in enumerate(rects.items(), 1):
