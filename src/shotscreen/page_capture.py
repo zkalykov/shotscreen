@@ -7,8 +7,18 @@ import subprocess
 from datetime import date, datetime
 from pathlib import Path
 
-from PySide6.QtCore import QSize, QTimer
+from PySide6.QtCore import QSize, QThread, QTimer
 from PySide6.QtWidgets import QWidget
+
+
+class _Warm(QThread):
+    """Imports Quartz off the UI thread, so Start listening is instant."""
+
+    def run(self):
+        try:
+            import Quartz  # noqa: F401
+        except Exception:
+            pass
 
 from . import term
 from .capture import PERMISSION_STEPS, PERMISSION_URL, Listener
@@ -66,18 +76,31 @@ class CapturePage(Page):
         self.shown: list[Path] = []
         self.recent_folder: Path | None = None
         self.refresh()
+        self._warm = _Warm(self)
+        self._warm.start()
 
     # --- listener ---------------------------------------------------------------
     def toggle_listen(self):
+        if self.toggle.property("busy"):
+            return
         if self.listener and self.listener.running:
             self.listener.stop()
             self.listener = None
             term.status("off", "stopped listening")
             self.refresh()
             return
+        # the start itself must run on the main thread; show the spinner first,
+        # then do it on the next turn of the event loop
+        self.toggle.set_busy(True, "Starting…")
+        QTimer.singleShot(30, self._start_listener)
+
+    def _start_listener(self):
+        self._warm.wait(3000)                  # Quartz, if it is still loading
         self.listener = Listener(self.cfg.screenshots_dir, float(self.cfg.get("double_tap_seconds")),
                                  on_capture=self.on_capture, on_error=self.on_error)
-        if not self.listener.start():          # the main thread's run loop is Qt's
+        ok = self.listener.start()             # the main thread's run loop is Qt's
+        self.toggle.set_busy(False)
+        if not ok:
             self.listener = None
             term.status("error", "macOS refused the keyboard listener · allow Input Monitoring, then try again")
             self.refresh()
@@ -133,6 +156,8 @@ class CapturePage(Page):
 
     def refresh(self):
         on = bool(self.listener and self.listener.running)
+        if getattr(self.toggle, "_busy", False):
+            return                              # mid-start: leave the spinner alone
         self.toggle.setText("Stop" if on else "Start listening")
         self.toggle.setObjectName("danger" if on else "primary")
         self.toggle.kind = "danger" if on else "primary"

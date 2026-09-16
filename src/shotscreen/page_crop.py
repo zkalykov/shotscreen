@@ -326,8 +326,7 @@ class CropPage(Page):
             mapping = {f: rect for f in files}
 
         out = self.out_dir
-        self.apply_btn.setEnabled(False)
-        self.apply_btn.setText("Cropping…")
+        self.apply_btn.set_busy(True, "Cropping…")
         self.worker = Worker(apply_crops, mapping, out)
         self.worker.progress.connect(lambda i, n, _: self.set_count(f"{i} / {n}"))
         self.worker.finished_ok.connect(lambda r: self._done(r, out))
@@ -336,8 +335,7 @@ class CropPage(Page):
 
     def _reset_button(self):
         self.worker = None
-        self.apply_btn.setText("Apply crop")
-        self.apply_btn.setEnabled(True)
+        self.apply_btn.set_busy(False)
         self.set_count(len(self.files))
 
     def _done(self, result, out: Path):

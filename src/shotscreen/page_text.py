@@ -333,17 +333,19 @@ class TextPage(Page):
             self.status.setText(f"Add {'a Gemini' if e == 'gemini_api' else 'an Anthropic'} API key in Settings, or pick another engine.")
         return key
 
-    def _start(self, worker: Worker, busy_text: str):
+    def _start(self, worker: Worker, busy_text: str, btn=None):
         self.worker = worker
-        self.all_btn.setText(busy_text)
+        self._busy_btn = btn or self.all_btn
+        self._busy_btn.set_busy(True, busy_text)
         for b in (self.prev_btn, self.next_btn, self.one_btn, self.all_btn):
-            b.setEnabled(False)
+            if b is not self._busy_btn:
+                b.setEnabled(False)
         worker.failed.connect(self._failed)
         worker.start()
 
     def _stop(self):
         self.worker = None
-        self.all_btn.setText("Convert all")
+        self._busy_btn.set_busy(False)
         self.refresh()
 
     def _busy_status(self) -> str:
@@ -365,7 +367,7 @@ class TextPage(Page):
         w = Worker(convert_one, f, self.engine, key or None, self.md_path(f), self.model)
         w.finished_ok.connect(lambda md: (self._stop(), self._show_markdown(md)))
         self.status.setText(self._busy_status())
-        self._start(w, "Converting…")
+        self._start(w, "Converting…", self.one_btn)
 
     def convert_all(self):
         if not self.files or self.worker:

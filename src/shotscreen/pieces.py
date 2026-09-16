@@ -10,7 +10,8 @@ from __future__ import annotations
 
 from typing import Callable
 
-from PySide6.QtCore import QEvent, QEventLoop, QObject, QRect, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QEventLoop, QObject, QRect, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QAbstractScrollArea, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton,
     QScrollArea, QSizePolicy, QVBoxLayout, QWidget,
@@ -158,11 +159,49 @@ class Button(QPushButton):
         self.icon_name = name
         self.retheme()
 
+    def _icon_color(self) -> str:
+        return ink("onaccent" if self.kind == "primary" else "#ffffff" if self.kind == "danger" else "ink2")
+
     def retheme(self):
+        if getattr(self, "_busy", False):
+            return                          # the spinner owns the icon for now
         if self.icon_name:
-            color = "onaccent" if self.kind == "primary" else "#ffffff" if self.kind == "danger" else "ink2"
-            self.setIcon(icons.icon(self.icon_name, ink(color), 16, 1.8))
+            self.setIcon(icons.icon(self.icon_name, self._icon_color(), 16, 1.8))
             self.setIconSize(QSize(16, 16))
+        else:
+            self.setIcon(QIcon())
+
+    # --- busy: something this button started is still running ---
+    def set_busy(self, on: bool, text: str | None = None):
+        """While on: disabled, a turning spinner where the icon was, and
+        `text` in place of the label. Off restores both."""
+        if on == getattr(self, "_busy", False):
+            if on and text is not None:
+                self.setText(text)
+            return
+        self._busy = on
+        if on:
+            self._idle_text = self.text()
+            self._angle = 0
+            if text is not None:
+                self.setText(text)
+            self.setEnabled(False)
+            self.setIconSize(QSize(16, 16))
+            self._spin = QTimer(self)
+            self._spin.setInterval(50)
+            self._spin.timeout.connect(self._turn)
+            self._spin.start()
+            self._turn()
+        else:
+            self._spin.stop()
+            self._spin.deleteLater()
+            self.setText(self._idle_text)
+            self.setEnabled(True)
+            self.retheme()
+
+    def _turn(self):
+        self._angle = (self._angle + 30) % 360
+        self.setIcon(QIcon(icons.spinner(self._angle, self._icon_color(), 16, self.devicePixelRatioF() or 2.0)))
 
 
 def button(text: str, kind: str = "btn", size: str | None = None, icon: str | None = None,

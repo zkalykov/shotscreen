@@ -61,6 +61,24 @@ def pixmap(name: str, color: str, size: int = 20, stroke: float = 1.7, dpr: floa
     return pm
 
 
+def spinner(angle: int, color: str, size: int = 16, dpr: float = 2.0) -> QPixmap:
+    """One frame of a spinner: a three-quarter ring, turned by `angle`."""
+    from PySide6.QtGui import QPen
+    pm = QPixmap(int(size * dpr), int(size * dpr))
+    pm.setDevicePixelRatio(dpr)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    pen = QPen(color)
+    pen.setWidthF(2.0)
+    pen.setCapStyle(Qt.RoundCap)
+    p.setPen(pen)
+    r = QRectF(2, 2, size - 4, size - 4)
+    p.drawArc(r, -angle * 16, 270 * 16)
+    p.end()
+    return pm
+
+
 def icon(name: str, color: str, size: int = 20, stroke: float = 1.7) -> QIcon:
     key = (name, color, size, stroke)
     if key not in _cache:
