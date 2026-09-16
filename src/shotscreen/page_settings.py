@@ -1,4 +1,5 @@
-"""Settings: the library folder, appearance, the Claude key, about."""
+"""Settings: the library folder, appearance, the Text tool's engine and
+model, the Claude key, about."""
 
 from __future__ import annotations
 
@@ -8,14 +9,17 @@ from pathlib import Path
 from PySide6.QtWidgets import QFileDialog
 
 from . import __version__
+from .ocr import model_label, normalize_engine
 from .pieces import Card, Field, Group, Hero, Note, Page, Row, Sheet, button
-from .sheets import ChoiceSheet, home_path, reveal
+from .sheets import ChoiceSheet, ModelSheet, engine_sheet, home_path, reveal
 
 THEMES = [
     {"key": "dark", "icon": "moon", "label": "Dark", "sub": "Always dark (the default)"},
     {"key": "light", "icon": "sun", "label": "Light", "sub": "Always light"},
     {"key": "system", "icon": "desktop", "label": "System", "sub": "Follows your Mac"},
 ]
+ENGINE_NAMES = {"vision": "Apple Vision", "claude_cli": "Claude Code", "claude_api": "Claude API"}
+ENGINE_ICONS = {"vision": "bolt", "claude_cli": "sparkles", "claude_api": "key"}
 REPO = "https://github.com/zkalykov/shotscreen"
 
 
@@ -33,6 +37,8 @@ class SettingsPage(Page):
         self.col.addWidget(g)
 
         g = Group()
+        self.engine_row = g.add(Row("bolt", "Text engine", "", on_click=self.engine_sheet))
+        self.model_row = g.add(Row("sparkles", "Claude model", "", on_click=self.model_sheet))
         self.key_row = g.add(Row("key", "Claude API key", "", on_click=self.key_sheet))
         self.col.addWidget(g)
 
@@ -49,6 +55,10 @@ class SettingsPage(Page):
         self.hero.sub.setText(home_path(lib))
         self.lib_row.set_value(home_path(lib))
         self.theme_row.set_value(next(t["label"] for t in THEMES if t["key"] == self.cfg.get("theme")))
+        e = normalize_engine(self.cfg.get("ocr_engine"))
+        self.engine_row.set_value(ENGINE_NAMES[e])
+        self.engine_row.icon.set_icon(ENGINE_ICONS[e])
+        self.model_row.set_value(model_label(self.cfg.get("claude_model")))
         src = self.cfg.api_key_source
         self.key_row.set_value({"env": "From your shell", "saved": "Saved", "none": "Not set"}[src])
 
@@ -84,6 +94,17 @@ class SettingsPage(Page):
             self.win.apply_theme()
             self.refresh()
 
+    # --- the Text tool ----------------------------------------------------------------
+    def engine_sheet(self):
+        if engine_sheet(self.win, self.cfg):
+            self.refresh()
+            if normalize_engine(self.cfg.get("ocr_engine")) == "claude_api" and not self.cfg.anthropic_api_key:
+                self.key_sheet()
+
+    def model_sheet(self):
+        ModelSheet(self.win, self.cfg).open()
+        self.refresh()
+
     # --- Claude key ------------------------------------------------------------------
     def key_sheet(self):
         s = Sheet(self.win, "Claude API key")
@@ -108,7 +129,7 @@ class SettingsPage(Page):
         s.add(button("Save", "primary", size="lg", on_click=save))
         if self.cfg.get("anthropic_api_key"):
             s.add(button("Remove saved key", "danger", size="lg", on_click=remove))
-        s.add(Note("Only the Text tool's \"Vision + Claude\" engine uses it. The key is kept in "
-                   "~/Library/Application Support/shotscreen/config.json, readable by you only."))
+        s.add(Note("Only the Text tool's \"Claude, through the API\" engine uses it; Claude Code uses your login "
+                   "instead. The key is kept in ~/Library/Application Support/shotscreen/config.json, readable by you only."))
         field.setFocus()
         s.open()

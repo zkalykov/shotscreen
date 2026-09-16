@@ -43,23 +43,30 @@ relative area of every shot.
 ## Text
 
 Pick a folder, pick the **Source** (the crops when they exist, or the
-originals) and the **Engine**:
+originals) and the **Engine** (also under Settings):
 
 * **Apple Vision** (default): the on-device text recognition behind Live
   Text. Free, offline, under a second per shot. shotscreen rebuilds the
   layout into Markdown: paragraphs from the gaps, headings from taller text,
   bullets and nesting from glyphs and indentation, toolbars kept on one line.
-* **Vision + Claude**: the Vision pass first, then Claude sees the image and
-  the OCR text and writes clean Markdown with real structure (tables, code
-  blocks, quotes). Needs an Anthropic API key (Settings → Claude API key, or
-  `ANTHROPIC_API_KEY` in your shell); the image leaves the Mac.
+* **Claude, through Claude Code**: the Vision pass first, then the `claude`
+  command reads the image and the OCR text and writes clean Markdown with
+  real structure (tables, code blocks, quotes). Uses your Claude Code login,
+  no API key; about 10 s per shot; the image leaves the Mac.
+* **Claude, through the API**: the same with your own Anthropic API key
+  (Settings → Claude API key, or `ANTHROPIC_API_KEY` in your shell).
+
+Both Claude engines use the model chosen under **Settings → Claude model**
+(Opus 5 by default; Sonnet 5 is plenty for screenshots and costs about a
+third; any other model ID can be typed in).
 
 **Convert all** writes one `.md` per image plus a combined file; **Convert
 this one** shows the result in the preview. From the terminal:
 
 ```sh
-shotscreen ocr "screenshot pics/2026-09-16"            # a folder, or files
-shotscreen ocr shot.png --claude -o ~/Desktop/notes    # with Claude, elsewhere
+shotscreen ocr "screenshot pics/2026-09-16"                       # the engine from Settings
+shotscreen ocr shot.png --engine claude-cli --model claude-sonnet-5
+shotscreen ocr shot.png --engine claude-api -o ~/Desktop/notes
 ```
 
 ## Capture

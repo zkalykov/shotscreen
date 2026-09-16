@@ -119,7 +119,7 @@ def build_qss(t: dict) -> str:
     QFrame#tile {{ min-width: 36px; max-width: 36px; min-height: 36px; max-height: 36px; border-radius: 10px; background: {t['panel']}; }}
     QLabel#cardtitle {{ font-size: 15px; }}
     QLabel#cardsub {{ font-size: 13px; color: {t['ink3']}; }}
-    QLabel#note {{ font-size: 13px; color: {t['ink3']}; padding: 8px 4px 0 4px; }}
+    QLabel#note {{ font-size: 13px; color: {t['ink3']}; }}
     QLabel#badge {{ font-size: 13px; padding: 0 12px; min-height: 28px; max-height: 28px; border-radius: 14px; background: {t['softdeep']}; }}
 
     /* hero */

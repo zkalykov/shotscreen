@@ -10,7 +10,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QFileDialog, QWidget
 
 from .crop import FolderInfo, filter_folders, folder_info, list_folders
-from .pieces import (Badge, Card, Empty, Note, Search, Segments, Sheet, button, check_glyph,
+from .pieces import (Badge, Card, Empty, Field, Note, Search, Segments, Sheet, button, check_glyph,
                      hbox, label, vbox)
 
 
@@ -136,8 +136,8 @@ class DoneSheet(Sheet):
 class ChoiceSheet(Sheet):
     """Pick one of a few cards. `value` is the chosen key when accepted."""
 
-    def __init__(self, win: QWidget, title: str, options: list[dict], value, note: str = ""):
-        super().__init__(win, title)
+    def __init__(self, win: QWidget, title: str, options: list[dict], value, note: str = "", width: int = 410):
+        super().__init__(win, title, width=width)
         self.value = value
         for o in options:
             on = o["key"] == value
@@ -154,3 +154,65 @@ class ChoiceSheet(Sheet):
     def pick(self, key):
         self.value = key
         self.accept()
+
+
+# --- the Text tool's engine and model (shared by the Text page and Settings) ---
+
+def engine_sheet(win: QWidget, cfg) -> bool:
+    """Pick how screenshots become text. Returns True when the choice changed."""
+    from .ocr import find_claude_cli, model_label, normalize_engine, vision_available
+
+    vision, cli = vision_available(), bool(find_claude_cli())
+    key = cfg.api_key_source
+    options = [
+        {"key": "vision", "icon": "bolt", "label": "Apple Vision",
+         "sub": "Free, offline, under a second a shot. Words only; shotscreen rebuilds the layout.",
+         "right": Badge("On this Mac" if vision else "Not available"), "disabled": not vision},
+        {"key": "claude_cli", "icon": "sparkles", "label": "Claude Code",
+         "sub": "The claude command with your login, no API key. About 10 s a shot.",
+         "right": Badge("Found" if cli else "Not installed"), "disabled": not cli},
+        {"key": "claude_api", "icon": "key", "label": "Claude API",
+         "sub": "Your Anthropic API key, pay per use. About 5 s a shot.",
+         "right": Badge({"env": "Key from shell", "saved": "Key saved", "none": "Key needed"}[key])},
+    ]
+    current = normalize_engine(cfg.get("ocr_engine"))
+    s = ChoiceSheet(win, "Engine", options, current,
+                    f"The Claude engines send the image off the Mac. They run Vision first for the exact words, "
+                    f"then ask Claude for the layout. Model: {model_label(cfg.get('claude_model'))}, set in Settings.",
+                    width=460)
+    if not s.open() or s.value == current:
+        return False
+    cfg.set("ocr_engine", s.value)
+    return True
+
+
+class ModelSheet(Sheet):
+    """The Claude model both Claude engines use: three known ones, or any ID."""
+
+    def __init__(self, win: QWidget, cfg):
+        super().__init__(win, "Model")
+        from .ocr import MODELS
+        self.cfg = cfg
+        current = cfg.get("claude_model")
+        known = False
+        for mid, name, sub in MODELS:
+            on = mid == current
+            known = known or on
+            self.add(Card("sparkles", name, f"{mid} · {sub}", right=check_glyph() if on else None,
+                          on_click=lambda m=mid: self.pick(m), selected=on))
+        self.field = Field("Any other model ID, e.g. claude-opus-4-8")
+        if not known:
+            self.field.setText(current)
+        self.add(self.field)
+        self.add(button("Use this model ID", "btn", size="lg", on_click=self.custom))
+        self.add(Note("Costs are rough, per 100 screenshots through the API. Through Claude Code the model "
+                      "counts against your plan instead."))
+
+    def pick(self, model: str):
+        self.cfg.set("claude_model", model)
+        self.accept()
+
+    def custom(self):
+        v = self.field.text().strip()
+        if v:
+            self.pick(v)

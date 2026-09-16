@@ -9,27 +9,28 @@ from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import QPlainTextEdit
 
 from .crop import images_in, output_folder_for
-from .ocr import image_to_markdown, markdown_path_for, write_markdown
-from .pieces import Badge, Group, Page, Row, button, hbox, label
-from .sheets import ChoiceSheet, DoneSheet, FolderSheet, OutputSheet, home_path
+from .ocr import (find_claude_cli, image_to_markdown, markdown_path_for, model_label, normalize_engine,
+                  vision_available, write_markdown)
+from .pieces import Group, Page, Row, button, hbox, label
+from .sheets import ChoiceSheet, DoneSheet, FolderSheet, OutputSheet, engine_sheet, home_path
 from .worker import Worker
 
 
-def convert_many(files, engine, key, out_dir, name, progress=None):
+def convert_many(files, engine, key, out_dir, name, model, progress=None):
     results, problems = [], []
     for i, f in enumerate(files, 1):
         if progress:
             progress(i, len(files), f)
         try:
-            results.append((f, image_to_markdown(f, engine, key)))
+            results.append((f, image_to_markdown(f, engine, key, model)))
         except Exception as exc:
             problems.append((f, str(exc)))
     combined = write_markdown(results, out_dir, name) if results else None
     return results, problems, combined
 
 
-def convert_one(f, engine, key, out_path, progress=None):
-    md = image_to_markdown(f, engine, key)
+def convert_one(f, engine, key, out_path, model, progress=None):
+    md = image_to_markdown(f, engine, key, model)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(md)
     return md
@@ -41,6 +42,8 @@ SOURCES = [
     {"key": "originals", "icon": "photo", "label": "Originals", "sub": "The screenshots as captured."},
     {"key": "cropped", "icon": "crop", "label": "Cropped", "sub": "Only the crops in cropped pics/."},
 ]
+ENGINE_NAMES = {"vision": "Apple Vision", "claude_cli": "Claude Code", "claude_api": "Claude API"}
+ENGINE_ICONS = {"vision": "bolt", "claude_cli": "sparkles", "claude_api": "key"}
 
 
 class TextPage(Page):
@@ -95,7 +98,11 @@ class TextPage(Page):
     # --- choices ------------------------------------------------------------
     @property
     def engine(self) -> str:
-        return "claude" if self.cfg.get("ocr_engine") == "claude" else "vision"
+        return normalize_engine(self.cfg.get("ocr_engine"))
+
+    @property
+    def model(self) -> str:
+        return self.cfg.get("claude_model")
 
     @property
     def source(self) -> str:
@@ -115,22 +122,10 @@ class TextPage(Page):
             self.set_folder(self.folder)
 
     def choose_engine(self):
-        has_key = bool(self.cfg.anthropic_api_key)
-        options = [
-            {"key": "vision", "icon": "bolt", "label": "Apple Vision",
-             "sub": "On this Mac: free, offline, under a second per shot. shotscreen rebuilds the layout into Markdown."},
-            {"key": "claude", "icon": "sparkles", "label": "Vision + Claude",
-             "sub": "Claude reads the image and the OCR and writes clean Markdown: tables, code, nesting. The image leaves the Mac.",
-             "right": None if has_key else Badge("Key needed")},
-        ]
-        s = ChoiceSheet(self.win, "Engine", options, self.engine,
-                        "" if has_key else "Add an Anthropic API key in Settings to use Claude.")
-        if s.open():
-            if s.value == "claude" and not has_key:
-                self.win.navigate("settings")
-                return
-            self.cfg.set("ocr_engine", s.value)
+        if engine_sheet(self.win, self.cfg):
             self.refresh()
+            if self.engine == "claude_api" and not self.cfg.anthropic_api_key:
+                self.win.navigate("settings")       # the key lives there
 
     def show_output(self):
         if self.folder:
@@ -177,8 +172,9 @@ class TextPage(Page):
         if self.folder and self.source == "auto":
             src = "Cropped" if self.using_cropped else "Originals"
         self.source_row.set_value(src)
-        self.engine_row.set_value("Apple Vision" if self.engine == "vision" else "Vision + Claude")
-        self.engine_row.icon.set_icon("bolt" if self.engine == "vision" else "sparkles")
+        e = self.engine
+        self.engine_row.set_value(ENGINE_NAMES[e] if e == "vision" else f"{ENGINE_NAMES[e]} · {model_label(self.model)}")
+        self.engine_row.icon.set_icon(ENGINE_ICONS[e])
         self.out_row.set_value(home_path(self.cfg.text_dir / self.folder.name) if self.folder else "")
         for b in (self.prev_btn, self.next_btn, self.one_btn, self.all_btn):
             b.setEnabled(has and not self.worker)
@@ -203,11 +199,20 @@ class TextPage(Page):
             self.status.setText("Not converted yet.")
 
     # --- conversion -----------------------------------------------------------
-    def _key_or_none(self):
-        if self.engine == "claude":
+    def _ready(self):
+        """The API key for the API engine, "" for the others, None when the
+        engine cannot run (the reason is put in the status line)."""
+        e = self.engine
+        if e == "vision" and not vision_available():
+            self.status.setText("Apple Vision is not available on this Mac. Pick a Claude engine.")
+            return None
+        if e == "claude_cli" and not find_claude_cli():
+            self.status.setText("The claude command is not installed. Install Claude Code, or use the API engine.")
+            return None
+        if e == "claude_api":
             key = self.cfg.anthropic_api_key
             if not key:
-                self.status.setText("Add an Anthropic API key in Settings, or switch the engine to Apple Vision.")
+                self.status.setText("Add an Anthropic API key in Settings, or switch the engine.")
                 return None
             return key
         return ""
@@ -225,26 +230,31 @@ class TextPage(Page):
         self.all_btn.setText("Convert all")
         self.refresh()
 
+    def _busy_status(self) -> str:
+        return {"vision": "Reading with Apple Vision…",
+                "claude_cli": f"Reading with Vision, then asking Claude Code ({model_label(self.model)})…",
+                "claude_api": f"Reading with Vision, then asking Claude ({model_label(self.model)})…"}[self.engine]
+
     def convert_current(self):
         if not self.files or self.worker:
             return
-        key = self._key_or_none()
+        key = self._ready()
         if key is None:
             return
         f = self.current
-        w = Worker(convert_one, f, self.engine, key or None, self.md_path(f))
+        w = Worker(convert_one, f, self.engine, key or None, self.md_path(f), self.model)
         w.finished_ok.connect(lambda md: (self._stop(), self.preview.setPlainText(md)))
-        self.status.setText("Converting…" if self.engine == "vision" else "Reading with Vision, then asking Claude…")
+        self.status.setText(self._busy_status())
         self._start(w, "Converting…")
 
     def convert_all(self):
         if not self.files or self.worker:
             return
-        key = self._key_or_none()
+        key = self._ready()
         if key is None:
             return
         out_dir = self.cfg.text_dir / self.folder.name
-        w = Worker(convert_many, list(self.files), self.engine, key or None, out_dir, self.folder.name)
+        w = Worker(convert_many, list(self.files), self.engine, key or None, out_dir, self.folder.name, self.model)
         w.progress.connect(lambda i, n, name: (self.set_count(f"{i} / {n}"), self.status.setText(name)))
         w.finished_ok.connect(lambda r: self._all_done(r, out_dir))
         self._start(w, "Converting…")

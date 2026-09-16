@@ -26,8 +26,11 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_parser("listen", help="capture on Option double-tap without opening a window")
     o = sub.add_parser("ocr", help="turn screenshots into Markdown")
     o.add_argument("images", nargs="+", type=Path, help="image files or a folder of them")
-    o.add_argument("--claude", action="store_true",
-                   help="after the on-device OCR, let Claude rewrite it as clean Markdown (needs an API key)")
+    o.add_argument("--engine", choices=["vision", "claude-cli", "claude-api"],
+                   help="vision (default, on-device) · claude-cli (the claude command, your Claude Code login) "
+                        "· claude-api (your Anthropic API key)")
+    o.add_argument("--model", help="Claude model for the claude engines (default: the one in Settings)")
+    o.add_argument("--claude", action="store_true", help=argparse.SUPPRESS)   # old spelling of --engine claude-api
     o.add_argument("-o", "--out", type=Path, help="folder for the .md files (default: <library>/text/<folder>)")
     return p
 
@@ -56,7 +59,7 @@ def main(argv: list[str] | None = None) -> int:
 
 def _ocr(cfg, args) -> int:
     from .crop import images_in
-    from .ocr import image_to_markdown, write_markdown
+    from .ocr import find_claude_cli, image_to_markdown, normalize_engine, write_markdown
 
     files: list[Path] = []
     for p in args.images:
@@ -64,18 +67,23 @@ def _ocr(cfg, args) -> int:
     if not files:
         print("no images found", file=sys.stderr)
         return 1
-    engine = "claude" if args.claude else "vision"
-    key = cfg.anthropic_api_key if engine == "claude" else None
-    if engine == "claude" and not key:
+    engine = normalize_engine(args.engine or ("claude-api" if args.claude else cfg.get("ocr_engine")))
+    model = args.model or cfg.get("claude_model")
+    key = cfg.anthropic_api_key if engine == "claude_api" else None
+    if engine == "claude_api" and not key:
         print("no API key: set ANTHROPIC_API_KEY or save one in Settings", file=sys.stderr)
         return 1
+    if engine == "claude_cli" and not find_claude_cli():
+        print("the claude command is not installed; install Claude Code or use --engine claude-api", file=sys.stderr)
+        return 1
+    print(f"engine: {engine}" + (f" · model: {model}" if engine != "vision" else ""))
     folder_name = files[0].parent.name or "images"
     out_dir = args.out or (cfg.text_dir / folder_name)
     results = []
     for i, f in enumerate(files, 1):
         print(f"[{i}/{len(files)}] {f.name}", flush=True)
         try:
-            results.append((f, image_to_markdown(f, engine, key)))
+            results.append((f, image_to_markdown(f, engine, key, model)))
         except Exception as exc:
             print(f"   skipped: {exc}", file=sys.stderr)
     combined = write_markdown(results, out_dir, folder_name, combined_in=args.out)   # -o: everything in there

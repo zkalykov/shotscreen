@@ -1,6 +1,6 @@
 """Screenshot → Markdown.
 
-Two engines:
+Three engines:
 
 * **vision** (default): Apple's on-device text recognition through the Vision
   framework, the engine behind Live Text. Free, offline, ~0.7 s per shot, and
@@ -8,17 +8,70 @@ Two engines:
   layout: paragraphs from vertical gaps, headings from taller text, bullets
   and nesting from glyphs and indentation, columns kept apart with spacing.
 
-* **claude**: the Vision pass first, then Claude sees the image *and* the OCR
-  text and writes clean Markdown with real structure (tables, code blocks,
-  quotes). Needs an Anthropic API key; the image leaves the Mac.
+* **claude_cli**: the Vision pass first, then the `claude` command (Claude
+  Code) reads the image and the OCR text and writes clean Markdown with real
+  structure. Uses the Claude Code login, no API key. ~10 s per shot.
+
+* **claude_api**: the same through the Anthropic API with your own key.
+
+Both Claude engines take the model from Settings.
 """
 
 from __future__ import annotations
 
+import os
 import re
+import shutil
 import statistics
+import subprocess
 from dataclasses import dataclass
 from pathlib import Path
+
+ENGINES = ("vision", "claude_cli", "claude_api")
+CLAUDE_MODEL = "claude-opus-5"
+MODELS = [
+    ("claude-opus-5", "Opus 5", "Best at layout · about $6 per 100 screenshots through the API"),
+    ("claude-sonnet-5", "Sonnet 5", "Plenty for screenshots · about $2.30 per 100"),
+    ("claude-haiku-4-5", "Haiku 4.5", "Cheapest, weaker on layout · about $1.15 per 100"),
+]
+
+
+def normalize_engine(engine: str | None) -> str:
+    engine = {"claude": "claude_api", "claude-cli": "claude_cli", "claude-api": "claude_api"}.get(engine, engine)
+    return engine if engine in ENGINES else "vision"
+
+
+def model_label(model: str | None) -> str:
+    model = model or CLAUDE_MODEL
+    return next((label for mid, label, _ in MODELS if mid == model), model)
+
+
+_vision: bool | None = None
+
+
+def vision_available() -> bool:
+    """Apple's Vision framework, present on any Mac running macOS 10.15+."""
+    global _vision
+    if _vision is None:
+        try:
+            import Quartz  # noqa: F401
+            import Vision  # noqa: F401
+            _vision = True
+        except Exception:
+            _vision = False
+    return _vision
+
+
+def find_claude_cli() -> str | None:
+    """The `claude` command, also when the app was started without a shell PATH."""
+    found = shutil.which("claude")
+    if found:
+        return found
+    for p in (Path.home() / ".local/bin/claude", Path("/opt/homebrew/bin/claude"),
+              Path("/usr/local/bin/claude"), Path.home() / ".claude/local/claude"):
+        if p.exists():
+            return str(p)
+    return None
 
 # --- recognition (Apple Vision) --------------------------------------------
 
@@ -198,7 +251,6 @@ def vision_markdown(path: Path) -> str:
 
 # --- Claude polish ----------------------------------------------------------
 
-CLAUDE_MODEL = "claude-opus-5"
 CLAUDE_SYSTEM = (
     "You turn a screenshot into a Markdown document that reads like the screen "
     "itself. Reproduce every piece of visible text, in reading order, exactly: "
@@ -231,24 +283,60 @@ def _image_payload(path: Path, max_edge: int = 1568) -> tuple[str, str]:
     return "image/png", base64.standard_b64encode(buf.getvalue()).decode("ascii")
 
 
+def _ocr_hint(ocr_text: str) -> str:
+    if not ocr_text.strip():
+        return ""
+    return ("\n\nA rough on-device OCR of the same image follows; use it for exact "
+            "spelling of names, numbers and codes, but trust the image for layout "
+            "and for anything the OCR missed.\n\n<ocr>\n" + ocr_text.strip() + "\n</ocr>")
+
+
+def _unfence(text: str) -> str:
+    text = text.strip()
+    if text.startswith("```"):                      # a whole-document fence, despite asking
+        text = re.sub(r"^```[a-zA-Z]*\n|\n```$", "", text).strip()
+    return text + "\n"
+
+
+def claude_cli_markdown(path: Path, ocr_text: str, model: str | None = None) -> str:
+    """The `claude` command in print mode: it reads the image with its Read
+    tool (the only tool it gets) and answers with the Markdown."""
+    cli = find_claude_cli()
+    if not cli:
+        raise RuntimeError("The claude command is not installed. Install Claude Code, or use the API engine.")
+    prompt = (f"Use the Read tool to look at the image file at: {path.resolve()}\n"
+              "Then convert what you see to Markdown." + _ocr_hint(ocr_text))
+    cmd = [cli, "-p", "--model", model or CLAUDE_MODEL, "--output-format", "text",
+           "--tools", "Read", "--allowedTools", "Read", "--no-session-persistence",
+           "--append-system-prompt", CLAUDE_SYSTEM, prompt]
+    env = dict(os.environ)
+    env["PATH"] = env.get("PATH", "") + ":" + str(Path.home() / ".local/bin") + ":/opt/homebrew/bin:/usr/local/bin"
+    try:
+        r = subprocess.run(cmd, cwd=path.parent, capture_output=True, text=True, timeout=600, env=env)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError("Claude Code took more than 10 minutes on this image.")
+    if r.returncode != 0:
+        err = (r.stderr or r.stdout).strip().splitlines()
+        raise RuntimeError("claude failed: " + (err[-1] if err else f"exit {r.returncode}"))
+    if not r.stdout.strip():
+        raise RuntimeError("claude returned nothing for this image.")
+    return _unfence(r.stdout)
+
+
 def claude_markdown(path: Path, ocr_text: str, api_key: str | None = None,
-                    model: str = CLAUDE_MODEL) -> str:
+                    model: str | None = None) -> str:
     import anthropic
 
     client = anthropic.Anthropic(api_key=api_key or None)
     media, data = _image_payload(path)
     user = [
         {"type": "image", "source": {"type": "base64", "media_type": media, "data": data}},
-        {"type": "text", "text":
-            "Convert this screenshot to Markdown. A rough on-device OCR of the same "
-            "image follows; use it for exact spelling of names, numbers and codes, "
-            "but trust the image for layout and for anything the OCR missed.\n\n"
-            "<ocr>\n" + ocr_text.strip() + "\n</ocr>"},
+        {"type": "text", "text": "Convert this screenshot to Markdown." + _ocr_hint(ocr_text)},
     ]
     # Streaming keeps long pages clear of HTTP timeouts; the server-side
     # fallback re-runs a declined request on another model within the call.
     with client.beta.messages.stream(
-        model=model,
+        model=model or CLAUDE_MODEL,
         max_tokens=32000,
         system=CLAUDE_SYSTEM,
         output_config={"effort": "medium"},
@@ -260,19 +348,22 @@ def claude_markdown(path: Path, ocr_text: str, api_key: str | None = None,
     if msg.stop_reason == "refusal":
         why = getattr(getattr(msg, "stop_details", None), "explanation", None) or "declined"
         raise RuntimeError(f"Claude declined this image: {why}")
-    text = "".join(b.text for b in msg.content if b.type == "text").strip()
-    if text.startswith("```"):                      # a whole-document fence, despite asking
-        text = re.sub(r"^```[a-zA-Z]*\n|\n```$", "", text).strip()
-    return text + "\n"
+    return _unfence("".join(b.text for b in msg.content if b.type == "text"))
 
 
 # --- entry points -----------------------------------------------------------
 
-def image_to_markdown(path: Path, engine: str = "vision", api_key: str | None = None) -> str:
-    md = vision_markdown(path)
-    if engine == "claude":
-        md = claude_markdown(path, md, api_key)
-    return md
+def image_to_markdown(path: Path, engine: str = "vision", api_key: str | None = None,
+                      model: str | None = None) -> str:
+    engine = normalize_engine(engine)
+    ocr = vision_markdown(path) if vision_available() else ""
+    if engine == "vision":
+        if not vision_available():
+            raise RuntimeError("Apple Vision is not available on this Mac; pick a Claude engine.")
+        return ocr
+    if engine == "claude_cli":
+        return claude_cli_markdown(path, ocr, model)
+    return claude_markdown(path, ocr, api_key, model)
 
 
 def write_markdown(results: list[tuple[Path, str]], out_dir: Path, combined_name: str,

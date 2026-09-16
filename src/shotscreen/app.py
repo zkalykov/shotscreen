@@ -121,7 +121,10 @@ class MainWindow(QMainWindow):
 
     # --- navigation ---
     def navigate(self, key: str):
-        self.stack.setCurrentWidget(self.pages[key])
+        page = self.pages[key]
+        if key in ("text", "settings"):
+            page.refresh()                 # a choice made on the other page shows here too
+        self.stack.setCurrentWidget(page)
         for k, row in self.nav.items():
             row.set_on(k == key)
 

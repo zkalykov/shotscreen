@@ -86,6 +86,7 @@ class Button(QPushButton):
         self.setCursor(Qt.PointingHandCursor)
         if size:
             self.setProperty("size", size)
+        self.setFixedHeight({"round": 30, "seg": 28}.get(kind) or {"sm": 32, "lg": 52}.get(size, 36))
         self.retheme()
         if on_click:
             self.clicked.connect(on_click)
@@ -254,12 +255,14 @@ class Note(QLabel):
         super().__init__(text)
         self.setObjectName("note")
         self.setWordWrap(True)
+        self.setContentsMargins(4, 8, 4, 0)
 
 
 class Badge(QLabel):
     def __init__(self, text: str):
         super().__init__(text)
         self.setObjectName("badge")
+        self.setFixedHeight(28)
         self.setAlignment(Qt.AlignCenter)
 
 
@@ -332,6 +335,20 @@ class Card(Clickable):
         self.style().unpolish(self)
         self.style().polish(self)
 
+    def fit(self, card_width: int):
+        """Pin the text column to the width it will really get, so wrapped
+        lines are counted right when the sheet measures its height."""
+        right = sum(self.right_box.itemAt(i).sizeHint().width() for i in range(self.right_box.count()))
+        right += max(0, self.right_box.count() - 1) * self.right_box.spacing()
+        avail = card_width - 32 - 36 - 16 - (right + 16 if right else 0)
+        avail = max(avail, 60)
+        for w in (self.title, self.sub):
+            w.setFixedWidth(avail)
+        full = self.title.property("full") or self.title.text()
+        self.title.setProperty("full", full)
+        self.title.setText(self.title.fontMetrics().elidedText(full, Qt.ElideRight, avail))
+        self.title.setToolTip(full if self.title.text() != full else "")
+
 
 def check_glyph() -> IconLabel:
     return IconLabel("check", 20, "accentink", 2.0)
@@ -341,6 +358,7 @@ class Field(QLineEdit):
     def __init__(self, placeholder: str = "", password: bool = False):
         super().__init__()
         self.setObjectName("field")
+        self.setFixedHeight(44)
         self.setPlaceholderText(placeholder)
         if password:
             self.setEchoMode(QLineEdit.Password)
@@ -461,6 +479,10 @@ class Sheet(QWidget):
     def _size_body(self, width: int) -> int:
         lay = self.inner.layout()
         self.inner.setFixedWidth(width)
+        for card in self.inner.findChildren(Card):
+            card.fit(width)
+        for note in self.inner.findChildren(Note):
+            note.setFixedWidth(width)
         h = lay.totalHeightForWidth(width) if lay.hasHeightForWidth() else lay.totalSizeHint().height()
         self.inner.setFixedHeight(max(h, 1))
         return h

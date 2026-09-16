@@ -27,7 +27,8 @@ DEFAULTS = {
     "double_tap_seconds": 0.40,
     "theme": "dark",              # light | dark | system
     "crop_mode": "same",          # same | manual
-    "ocr_engine": "vision",       # vision | claude
+    "ocr_engine": "vision",       # vision | claude_cli | claude_api
+    "claude_model": "claude-opus-5",
     "ocr_source": "auto",         # auto | originals | cropped
     "anthropic_api_key": "",
     "last_folder": "",
@@ -46,6 +47,8 @@ class Config:
                 pass
         if fresh and (Path.cwd() / "screenshot pics").is_dir():
             self.data["library"] = str(Path.cwd())
+        if self.data.get("ocr_engine") == "claude":       # the name before 0.3
+            self.data["ocr_engine"] = "claude_api"
 
     # -- persistence ---------------------------------------------------------
     def save(self) -> None:
