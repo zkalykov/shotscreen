@@ -36,7 +36,9 @@ a `screenshot pics/` inside):
 
 ## Crop
 
-1. **Folder** → pick a day (filter by name, by date, sort) or browse to any folder.
+1. **Folder** (the first chip under the title) → pick a day (filter by name,
+   by date, sort) or browse to any folder. The chips next to it are the
+   mode and the output folder; the counter and file name sit at their right.
 2. Drag a rectangle on the image; drag inside to move it, a corner to resize.
    Pinch or ⌘-scroll to zoom around the pointer, scroll to pan, double-click
    for 1:1 and back to fit; − / Fit / + sit in the bottom bar.
