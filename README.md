@@ -80,7 +80,14 @@ on, opening an image that has no text yet converts it, so reviewing a folder
 is: Next, read, fix, Next. A strip of thumbnails under them is the way
 around the folder; a check marks the ones already converted.
 
-Pick a folder, the **Source** (the crops when they exist, or the originals)
+**Cut right here.** Drag a rectangle on the image and **Cut + convert**
+appears: it crops the image on screen to that rectangle (into
+`cropped pics/`, the original untouched) and extracts the text of what is
+left, in one step. A crop can be cut again the same way. **Use original**
+moves the crop to the Trash and brings the full screenshot back.
+
+Pick a folder, the **Source** (image by image: its crop when it has one, or
+the original)
 and what to **Convert with** (also under Settings → Screenshots to text):
 
 * **Apple Vision** (default): the on-device text recognition behind Live

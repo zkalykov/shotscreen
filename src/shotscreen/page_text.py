@@ -13,7 +13,8 @@ from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import QSplitter
 
 from .canvas import ImageCanvas
-from .crop import images_in, output_folder_for
+from .crop import crop_box_for, images_in, output_folder_for
+from .jobs import cut_and_convert, move_to_trash
 from .mdpane import MarkdownPane
 from .ocr import (ENGINE_ICONS, ENGINE_NAMES, convert_files, effective_parallel, engine_model, engine_problem, image_to_markdown,
                   markdown_path_for, model_label, normalize_engine, rebuild_combined, write_markdown)
@@ -40,7 +41,7 @@ def convert_one(f, engine, key, out_path, model, name, progress=None):
 
 SOURCES = [
     {"key": "auto", "icon": "sparkles", "label": "Cropped when available",
-     "sub": "Uses the crops if the folder has been cropped, the originals otherwise."},
+     "sub": "Image by image: its crop when it has one, the original otherwise."},
     {"key": "originals", "icon": "photo", "label": "Originals", "sub": "The screenshots as captured."},
     {"key": "cropped", "icon": "crop", "label": "Cropped", "sub": "Only the crops in cropped pics/."},
 ]
@@ -82,8 +83,10 @@ class TextPage(Page):
         # the screenshot at the left, its Markdown at the right
         self.split = QSplitter(Qt.Horizontal)
         self.split.setChildrenCollapsible(False)
-        self.image = ImageCanvas(interactive=False)
+        # drag a rectangle on it to cut right here (⌥-drag or scroll pans when zoomed)
+        self.image = ImageCanvas()
         self.image.empty_text = "Choose a folder, then click a thumbnail"
+        self.image.selectionChanged.connect(self._selection)
         self.split.addWidget(self.image)
         self.pane = MarkdownPane()
         self.pane.setMinimumWidth(240)
@@ -100,6 +103,12 @@ class TextPage(Page):
 
         bar = hbox(spacing=8)
         self.one_btn = button("Convert this one", "btn", size="sm", on_click=self.convert_current)
+        self.cut_btn = button("Cut + convert", "primary", size="sm", icon="crop", on_click=self.cut_here)
+        self.cut_btn.setToolTip("Cut the image to the rectangle you drew, then extract the text of what is left")
+        self.cut_btn.hide()
+        self.uncut_btn = button("Use original", "ghost", size="sm", on_click=self.uncut)
+        self.uncut_btn.setToolTip("Move this crop to the Trash and go back to the full screenshot")
+        self.uncut_btn.hide()
         self.edit_btn = button("Edit", "ghost", size="sm", icon="pencil", on_click=self.toggle_edit)
         self.edit_btn.setCheckable(True)
         self.edit_btn.setChecked(bool(self.cfg.get("text_edit")))
@@ -111,6 +120,8 @@ class TextPage(Page):
         self.next_btn.setLayoutDirection(Qt.RightToLeft)
         self.next_btn.set_icon("chevron-right")
         bar.addWidget(self.one_btn)
+        bar.addWidget(self.cut_btn)
+        bar.addWidget(self.uncut_btn)
         bar.addWidget(self.edit_btn)
         bar.addSpacing(8)
         bar.addWidget(self.status, 1)
@@ -136,6 +147,9 @@ class TextPage(Page):
             sc = QShortcut(QKeySequence(key), self.image)
             sc.setContext(Qt.WidgetWithChildrenShortcut)
             sc.activated.connect(fn)
+        esc = QShortcut(QKeySequence(Qt.Key_Escape), self.image)
+        esc.setContext(Qt.WidgetWithChildrenShortcut)
+        esc.activated.connect(self.image.clear_selection)
         self.image.setFocusPolicy(Qt.ClickFocus)
 
         self.set_view(self.view.value, save=False)
@@ -195,14 +209,27 @@ class TextPage(Page):
                         "One .md per image, plus one combined file for the whole folder next to it.").open()
 
     # --- files --------------------------------------------------------------
+    @property
+    def crop_dir(self) -> Path | None:
+        return output_folder_for(self.folder, self.cfg.screenshots_dir, self.cfg.cropped_dir) if self.folder else None
+
+    def is_crop(self, f: Path | None) -> bool:
+        return bool(f and self.crop_dir and f.parent == self.crop_dir)
+
     def _resolve(self, folder: Path | None) -> tuple[list[Path], bool]:
-        """The images this source setting means for the folder: (files, they are crops)."""
+        """The images this source setting means for the folder: (files, any of
+        them is a crop). "Auto" goes image by image: its crop when it has one."""
         if not folder:
             return [], False
-        crops = images_in(output_folder_for(folder, self.cfg.screenshots_dir, self.cfg.cropped_dir))
-        if self.source == "cropped" or (self.source == "auto" and crops):
-            return crops, True
-        return images_in(folder), False
+        crop_dir = output_folder_for(folder, self.cfg.screenshots_dir, self.cfg.cropped_dir)
+        if self.source == "cropped":
+            return images_in(crop_dir), True
+        originals = images_in(folder)
+        if self.source == "originals":
+            return originals, False
+        have = {p.name for p in images_in(crop_dir)}
+        files = [crop_dir / f.name if f.name in have else f for f in originals]
+        return files, any(f.parent == crop_dir for f in files)
 
     def set_folder(self, folder: Path | None, open_first: bool = False):
         self.pane.flush()
@@ -280,7 +307,8 @@ class TextPage(Page):
         self.folder_row.set_value(f"{self.folder.name} · {len(self.files)} images" if self.folder else "Choose…")
         src = next(s["label"] for s in SOURCES if s["key"] == self.source)
         if self.folder and self.source == "auto":
-            src = "Cropped" if self.using_cropped else "Originals"
+            k = sum(1 for f in self.files if self.is_crop(f))
+            src = "Originals" if not k else "Cropped" if k == len(self.files) else f"Cropped where cut ({k})"
         self.source_row.set_value(src)
         e = self.engine
         self.engine_row.set_value(ENGINE_NAMES[e] if e == "vision" else f"{ENGINE_NAMES[e]} · {model_label(self.model)}")
@@ -301,6 +329,10 @@ class TextPage(Page):
         self.show_current()
 
     def show_current(self):
+        self.image.norm_rect = None
+        self.cut_btn.hide()
+        self.uncut_btn.setVisible(bool(self.files) and self.opened and self.is_crop(self.current)
+                                  and (self.folder / self.current.name).exists())
         if not self.files or not self.opened:
             self.image.set_image(None)
             self.pane.load(None)
@@ -322,6 +354,59 @@ class TextPage(Page):
             self.convert_current()
         else:
             self.status.setText("Not converted yet.")
+
+    # --- cut right here ---------------------------------------------------------
+    def _selection(self):
+        rect = self.image.norm_rect
+        self.cut_btn.setVisible(bool(rect) and self.opened and not self.worker)
+        if rect and self.image.image_size():
+            box = crop_box_for(rect, *self.image.image_size())
+            self.status.setText(f"Cut to {box[2] - box[0]}×{box[3] - box[1]} px · Cut + convert keeps only this, Esc clears"
+                                if box else "That rectangle is too small.")
+
+    def cut_here(self):
+        """Crop the image on screen to the rectangle, then convert what is left."""
+        if not self.files or not self.opened or self.worker:
+            return
+        rect = self.image.norm_rect
+        if not rect or not crop_box_for(rect, *self.image.image_size()):
+            self.status.setText("Drag a rectangle on the image first.")
+            return
+        key = self._ready()
+        if key is None:
+            return
+        f = self.current
+        w = Worker(cut_and_convert, f, rect, self.crop_dir, self.engine, key or None, self.model,
+                   self.md_path(f), self.folder.name)
+        w.finished_ok.connect(self._cut_done)
+        self.status.setText("Cutting, then " + self._busy_status()[0].lower() + self._busy_status()[1:])
+        self._start(w, "Cutting…", self.cut_btn)
+
+    def _cut_done(self, crop: Path):
+        self._stop()
+        if self.source == "originals":               # show what was just cut, not the full shot again
+            self.cfg.set("ocr_source", "auto")
+        idx = self.idx
+        self.files, self.using_cropped = self._resolve(self.folder)
+        self.idx = self.files.index(crop) if crop in self.files else min(idx, max(len(self.files) - 1, 0))
+        self.strip.set_files(self.files)
+        self.refresh()
+        self.status.setText("Cut and converted. Use original puts the full screenshot back.")
+        self.win.rewatch()
+
+    def uncut(self):
+        """Back to the full screenshot: the crop goes to the Trash."""
+        f = self.current
+        if not self.is_crop(f) or self.worker:
+            return
+        self.pane.flush()
+        move_to_trash(f)
+        idx = self.idx
+        self.files, self.using_cropped = self._resolve(self.folder)
+        self.idx = min(idx, max(len(self.files) - 1, 0))
+        self.strip.set_files(self.files)
+        self.refresh()
+        self.status.setText("Back to the full screenshot. Convert this one refreshes the text.")
 
     def _zoom_changed(self, scale: float):
         fit = self.image.zoom <= 1.0
@@ -348,7 +433,7 @@ class TextPage(Page):
         self.worker = worker
         self._busy_btn = btn or self.all_btn
         self._busy_btn.set_busy(True, busy_text)
-        for b in (self.one_btn, self.all_btn):
+        for b in (self.one_btn, self.all_btn, self.cut_btn, self.uncut_btn):
             if b is not self._busy_btn:
                 b.setEnabled(False)
         worker.failed.connect(self._failed)
@@ -357,7 +442,7 @@ class TextPage(Page):
     def _stop(self):
         self.worker = None
         self._busy_btn.set_busy(False)
-        for b in (self.prev_btn, self.next_btn, self.one_btn, self.all_btn):
+        for b in (self.prev_btn, self.next_btn, self.one_btn, self.all_btn, self.cut_btn, self.uncut_btn):
             b.setEnabled(bool(self.files))
 
     def _busy_status(self) -> str:

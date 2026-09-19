@@ -136,8 +136,10 @@ def apply_crops(rects: dict[Path, Rect | None], out_dir: Path, progress=None):
                     continue
                 out = out_dir / path.name
                 out.parent.mkdir(parents=True, exist_ok=True)
-                im.crop(box).save(out)
-                saved.append(out)
+                cropped = im.crop(box)
+                cropped.load()                 # fully read before writing: out may be the file being read
+            cropped.save(out)
+            saved.append(out)
         except Exception as exc:  # keep going if one file is unreadable
             skipped.append((path, str(exc)))
     return saved, skipped
