@@ -27,13 +27,16 @@ DEFAULTS = {
     "double_tap_seconds": 0.40,
     "theme": "dark",              # light | dark | system
     "crop_mode": "same",          # same | manual
+    "crop_then_text": False,      # Apply crop also converts the crops to Markdown
     "ocr_engine": "vision",       # vision | claude_cli | claude_api | gemini_api
+    "parallel": 0,                # images converted at once; 0 = automatic (4, or 8 for the APIs)
     "claude_model": "claude-opus-5",
     "gemini_model": "gemini-3-flash-preview",
     "gemini_api_key": "",
     "sidebar_collapsed": False,
     "text_view": "both",          # image | both | text
-    "text_raw": False,
+    "text_edit": False,           # the Markdown pane shows its source, editable
+    "text_auto": False,           # opening an image with no text yet converts it
     "ocr_source": "auto",         # auto | originals | cropped
     "anthropic_api_key": "",
     "last_folder": "",

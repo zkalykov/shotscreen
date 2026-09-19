@@ -110,10 +110,16 @@ class Line:
 def recognize(path: Path) -> tuple[list[Line], int, int]:
     """Every text line Vision finds, with normalized top-left boxes, plus the
     image size in pixels."""
+    import objc
     import Quartz
     import Vision
     from Foundation import NSURL
 
+    with objc.autorelease_pool():           # several of these run at once, each on its own thread
+        return _recognize(path, Quartz, Vision, NSURL)
+
+
+def _recognize(path: Path, Quartz, Vision, NSURL) -> tuple[list[Line], int, int]:
     url = NSURL.fileURLWithPath_(str(path))
     src = Quartz.CGImageSourceCreateWithURL(url, None)
     if src is None:
@@ -355,7 +361,7 @@ def claude_markdown(path: Path, ocr_text: str, api_key: str | None = None,
                     model: str | None = None) -> str:
     import anthropic
 
-    client = anthropic.Anthropic(api_key=api_key or None)
+    client = anthropic.Anthropic(api_key=api_key or None, max_retries=4)
     media, data = _image_payload(path)
     user = [
         {"type": "image", "source": {"type": "base64", "media_type": media, "data": data}},
@@ -397,19 +403,109 @@ def image_to_markdown(path: Path, engine: str = "vision", api_key: str | None = 
     return claude_markdown(path, ocr, api_key, model)
 
 
-def write_markdown(results: list[tuple[Path, str]], out_dir: Path, combined_name: str,
-                   combined_in: Path | None = None) -> Path:
-    """One .md per image in out_dir, plus one combined file for the whole
-    folder (next to out_dir by default). Returns the combined file's path."""
-    out_dir.mkdir(parents=True, exist_ok=True)
-    chunks = []
-    for path, md in results:
-        (out_dir / (path.stem + ".md")).write_text(md)
-        chunks.append(f"## {path.name}\n\n{md.rstrip()}\n")
+def engine_problem(cfg, engine: str | None = None) -> str | None:
+    """Why this engine cannot run right now, in words for the person; None when it can."""
+    engine = normalize_engine(engine or cfg.get("ocr_engine"))
+    if engine == "vision" and not vision_available():
+        return "Apple Vision is not available on this Mac. Pick another engine in Settings."
+    if engine == "claude_cli" and not find_claude_cli():
+        return "The claude command is not installed. Install Claude Code, or pick another engine."
+    if cfg.key_for(engine) is None:
+        who = "a Gemini" if engine == "gemini_api" else "an Anthropic"
+        return f"Add {who} API key in Settings, or pick another engine."
+    return None
+
+
+PARALLEL_CAP = {"vision": 8, "claude_cli": 8, "claude_api": 50, "gemini_api": 50}
+RETRY_WORDS = ("429", "rate", "overloaded", "quota", "529", "503", "timeout", "timed out", "temporarily", "resource_exhausted")
+
+
+def default_parallel(engine: str) -> int:
+    """How many images to convert at once when the person has not said:
+    Vision and the claude command are bound by this Mac, the APIs by the network."""
+    return {"vision": 4, "claude_cli": 4}.get(normalize_engine(engine), 8)
+
+
+def effective_parallel(cfg, engine: str | None = None) -> int:
+    """The "At once" setting (0 = automatic), capped per engine: every Claude
+    Code conversion is a whole process, so that one stops at 8; the APIs go
+    to 50 and lean on retries when the rate limit answers back."""
+    engine = normalize_engine(engine or cfg.get("ocr_engine"))
+    try:
+        wanted = int(cfg.get("parallel") or 0)
+    except (TypeError, ValueError):
+        wanted = 0
+    return max(1, min(wanted or default_parallel(engine), PARALLEL_CAP[engine]))
+
+
+def _with_retries(fn, *args, tries: int = 6):
+    """Run a conversion; when the provider says "slow down" (rate limit,
+    overload, a timeout), wait and try again: 2 s, 4 s, 8 s… with jitter."""
+    import random
+    import time
+
+    for attempt in range(tries):
+        try:
+            return fn(*args)
+        except Exception as exc:
+            text = f"{type(exc).__name__} {exc}".lower()
+            if attempt == tries - 1 or not any(w in text for w in RETRY_WORDS):
+                raise
+            time.sleep(min(60.0, 2.0 * 2 ** attempt) * (0.6 + 0.8 * random.random()))
+
+
+def convert_files(files: list[Path], engine: str, api_key: str | None, model: str | None,
+                  out_dir: Path | None = None, parallel: int | None = None, progress=None):
+    """Convert many images at once. Returns (results in the files' order,
+    problems). With out_dir, each .md is written the moment it is ready."""
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
+    n = len(files)
+    results: list = [None] * n
+    problems: list[tuple[Path, str]] = []
+    if not n:
+        return [], []
+    if out_dir:
+        out_dir.mkdir(parents=True, exist_ok=True)
+    engine = normalize_engine(engine)
+    workers = max(1, min(parallel or default_parallel(engine), PARALLEL_CAP[engine], n))
+    done = 0
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = {pool.submit(_with_retries, image_to_markdown, f, engine, api_key, model): i
+                   for i, f in enumerate(files)}
+        for fut in as_completed(futures):
+            i = futures[fut]
+            done += 1
+            try:
+                md = fut.result()
+                results[i] = (files[i], md)
+                if out_dir:
+                    (out_dir / (files[i].stem + ".md")).write_text(md)
+            except Exception as exc:
+                problems.append((files[i], str(exc)))
+            if progress:
+                progress(done, n, files[i])
+    return [r for r in results if r], problems
+
+
+def rebuild_combined(out_dir: Path, combined_name: str, combined_in: Path | None = None) -> Path:
+    """One file for the whole folder, rebuilt from the per-image .md files
+    (so an edit to one of them shows up in it). Returns its path."""
+    chunks = [f"## {p.stem}\n\n{p.read_text().rstrip()}\n" for p in sorted(out_dir.glob("*.md"))]
     combined = (combined_in or out_dir.parent) / f"{combined_name}.md"
     combined.parent.mkdir(parents=True, exist_ok=True)
     combined.write_text("\n---\n\n".join(chunks) + ("\n" if chunks else ""))
     return combined
+
+
+def write_markdown(results: list[tuple[Path, str]], out_dir: Path, combined_name: str,
+                   combined_in: Path | None = None) -> Path:
+    """One .md per image in out_dir, plus the combined file for the folder
+    (next to out_dir by default). Returns the combined file's path."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for path, md in results:
+        (out_dir / (path.stem + ".md")).write_text(md)
+    return rebuild_combined(out_dir, combined_name, combined_in)
 
 
 def markdown_path_for(image: Path, text_dir: Path, folder_name: str) -> Path:

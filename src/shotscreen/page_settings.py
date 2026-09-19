@@ -9,7 +9,8 @@ from pathlib import Path
 from PySide6.QtWidgets import QFileDialog
 
 from . import __version__
-from .ocr import ENGINE_BLURBS, ENGINE_ICONS, ENGINE_NAMES, engine_model, model_label, normalize_engine
+from .ocr import (ENGINE_BLURBS, ENGINE_ICONS, ENGINE_NAMES, PARALLEL_CAP, effective_parallel, engine_model,
+                  model_label, normalize_engine)
 from .pieces import Card, Field, Group, Note, Page, Row, Sheet, button, label, vbox
 from PySide6.QtWidgets import QWidget
 
@@ -55,6 +56,7 @@ class SettingsPage(Page):
         self.engine_row = g.add(Row("bolt", "Convert with", "", on_click=self.engine_sheet))
         self.model_row = g.add(Row("sparkles", "Model", "", on_click=self.model_sheet))
         self.key_row = g.add(Row("key", "API key", "", on_click=lambda: self.key_sheet()))
+        self.parallel_row = g.add(Row("squares", "At once", "", on_click=self.parallel_sheet))
         self.engine_note = Note("")
         self.col.addWidget(section("Screenshots to text", g, self.engine_note))
 
@@ -83,6 +85,8 @@ class SettingsPage(Page):
         if e in KEYS:
             src = self.cfg.gemini_key_source if e == "gemini_api" else self.cfg.api_key_source
             self.key_row.set_value(f"{KEYS[e]['title']} · " + {"env": "from your shell", "saved": "saved", "none": "not set"}[src])
+        n = effective_parallel(self.cfg, e)
+        self.parallel_row.set_value(f"{n} images" + (" · automatic" if not int(self.cfg.get("parallel") or 0) else ""))
         self.engine_note.setText(ENGINE_BLURBS[e])
 
     def library_changed(self):
@@ -123,6 +127,21 @@ class SettingsPage(Page):
             self.refresh()
             if self.cfg.key_for(self.engine) is None:
                 self.key_sheet()
+
+    def parallel_sheet(self):
+        e = self.engine
+        cap = PARALLEL_CAP[e]
+        options = [{"key": 0, "icon": "bolt", "label": "Automatic", "sub": "4 at once, or 8 for the Claude and Gemini APIs"}]
+        for n in (4, 8, 16, 32, 50):
+            options.append({"key": n, "icon": "squares", "label": f"{n} at once",
+                            "sub": f"{ENGINE_NAMES[e]} stops at {cap}" if n > cap else ""})
+        s = ChoiceSheet(self.win, "At once", options, int(self.cfg.get("parallel") or 0),
+                        "How many images Convert all and Crop + text send at the same time. The APIs take as many "
+                        "as your rate limit allows; when it answers “slow down”, shotscreen waits and retries by "
+                        "itself. Claude Code and Apple Vision stop at 8, since each runs on this Mac.", width=460)
+        if s.open():
+            self.cfg.set("parallel", int(s.value))
+            self.refresh()
 
     def model_sheet(self):
         ModelSheet(self.win, self.cfg, self.engine).open()

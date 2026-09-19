@@ -47,9 +47,14 @@ a `screenshot pics/` inside):
    * *One by one*: a rectangle per image. **Next** keeps it and moves on
      (it carries over, so only touch the ones that differ); images with
      their own rectangle keep it, the others get the one on screen.
-4. **Apply crop** asks which images: *this image*, *this and the rest*,
+4. **Text** (the last chip): switch it on and cropping also turns the crops
+   into Markdown with the engine from Settings. A text pane opens beside the
+   image, and **Crop + text this** does just the image on screen: crop it,
+   read the text next to it, press **Edit** to fix it right there (it saves
+   by itself), then **Next**; the rectangle carries over.
+5. **Apply crop** (or **Crop + text**) asks which images: *this image*, *this and the rest*,
    *the rest after this*, or *all*. Your last choice is remembered.
-5. The strip of thumbnails under the image is the way around the folder;
+6. The strip of thumbnails under the image is the way around the folder;
    in one-by-one mode a check marks the images that have their own
    rectangle. ◀ ▶ or the arrow keys also move; Esc clears the rectangle.
 
@@ -68,8 +73,12 @@ relative area of every shot.
 ## Text
 
 The screenshot and its Markdown sit side by side (Image / Both / Text at the
-top; Raw shows the Markdown source). A strip of thumbnails under them is the
-way around the folder; a check marks the ones already converted.
+top). The Markdown is rendered to read; **Edit** turns the pane into an
+editor on its source, which saves by itself a moment after you stop typing
+(⌘S saves now) and keeps the folder's combined file in step. With **Auto**
+on, opening an image that has no text yet converts it, so reviewing a folder
+is: Next, read, fix, Next. A strip of thumbnails under them is the way
+around the folder; a check marks the ones already converted.
 
 Pick a folder, the **Source** (the crops when they exist, or the originals)
 and what to **Convert with** (also under Settings → Screenshots to text):
@@ -93,12 +102,21 @@ screenshots at about a third of the price), Gemini 3 Flash, 3.8 Flash or 3.1
 Pro for Gemini, or any model ID typed in.
 
 **Convert all** writes one `.md` per image plus a combined file; **Convert
-this one** does the image on screen. From the terminal:
+this one** does the image on screen.
+
+Conversions run side by side, each image its own request: 4 at once, or 8
+for the Claude and Gemini APIs, and up to 50 for those under **Settings → At
+once**. When a provider answers "slow down", shotscreen waits and retries by
+itself, so a big folder finishes instead of failing. (One request carrying
+many images would be slower, not faster: a model writes its answer one token
+at a time.) Claude Code and Apple Vision stop at 8, since each runs on this
+Mac. From the terminal:
 
 ```sh
 shotscreen ocr "screenshot pics/2026-09-16"                       # the engine from Settings
 shotscreen ocr shot.png --engine claude-cli --model claude-sonnet-5
 shotscreen ocr shot.png --engine gemini-api -o ~/Desktop/notes
+shotscreen ocr "screenshot pics/2026-09-16" --engine claude-api -j 32   # 32 requests in flight
 ```
 
 ## Capture

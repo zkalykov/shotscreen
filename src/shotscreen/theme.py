@@ -77,6 +77,7 @@ def build_qss(t: dict) -> str:
         padding: 0 18px; border-radius: 18px; font-size: 14px; font-weight: 500; }}
     QPushButton#btn {{ background: {t['paneldeep']}; color: {t['text']}; border: 1px solid {t['border']}; }}
     QPushButton#btn:hover {{ background: {t['borderstrong']}; border-color: {t['borderstrong']}; }}
+    QPushButton#btn:checked {{ border: 1px solid {t['accent']}; color: {t['text']}; }}
     QPushButton#btn:disabled {{ color: {t['ink4']}; background: {t['panel2']}; border-color: {t['border2']}; }}
     QPushButton#primary {{ background: {t['accent']}; color: {t['onaccent']}; border: 1px solid {t['accent']}; }}
     QPushButton#primary:hover {{ background: {t['accenthover']}; border-color: {t['accenthover']}; }}
@@ -87,10 +88,12 @@ def build_qss(t: dict) -> str:
     QPushButton#ghost:hover {{ background: {t['panel2']}; color: {t['text']}; }}
     QPushButton#ghost:disabled {{ color: {t['ink4']}; }}
     /* sizes: heights are set in code (Button); the id+attribute selectors outrank the id rules above */
-    QPushButton#btn[size="sm"], QPushButton#primary[size="sm"], QPushButton#danger[size="sm"], QPushButton#ghost[size="sm"] {{
+    QPushButton#btn[pill="sm"], QPushButton#primary[pill="sm"], QPushButton#danger[pill="sm"], QPushButton#ghost[pill="sm"] {{
         padding: 0 14px; border-radius: 16px; font-size: 13px; }}
-    QPushButton#btn[size="lg"], QPushButton#primary[size="lg"], QPushButton#danger[size="lg"], QPushButton#ghost[size="lg"] {{
+    QPushButton#btn[pill="lg"], QPushButton#primary[pill="lg"], QPushButton#danger[pill="lg"], QPushButton#ghost[pill="lg"] {{
         padding: 0 24px; border-radius: 26px; font-size: 16px; }}
+    /* a small square-ish button that holds one glyph (− and +) */
+    QPushButton#btn[pill="icon"], QPushButton#ghost[pill="icon"] {{ padding: 0; border-radius: 16px; font-size: 16px; }}
     QPushButton#seg {{ padding: 0 12px; border-radius: 14px; font-size: 13px;
         border: none; background: transparent; color: {t['ink2']}; }}
     QPushButton#seg:hover {{ background: {t['softdeep']}; }}

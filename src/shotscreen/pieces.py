@@ -135,8 +135,8 @@ class Button(QPushButton):
         self.kind, self.icon_name = kind, icon
         self.setCursor(Qt.PointingHandCursor)
         if size:
-            self.setProperty("size", size)
-        self._h = {"round": 30, "seg": 28}.get(kind) or {"sm": 32, "lg": 52}.get(size, 36)
+            self.setProperty("pill", size)      # not "size": that is QWidget's own pixel-size property
+        self._h = {"round": 30, "seg": 28}.get(kind) or {"sm": 32, "icon": 32, "lg": 52}.get(size, 36)
         self.setFixedHeight(self._h)
         # macOS's native style tells layouts a button is smaller than it is (room
         # for an Aqua shadow these pills do not have); lay out by the real rect
@@ -362,11 +362,12 @@ class Row(Clickable):
 class ElideLabel(QLabel):
     """A label that takes the room it is given and elides its text to fit."""
 
-    def __init__(self, name: str | None = None, align=Qt.AlignRight | Qt.AlignVCenter):
+    def __init__(self, name: str | None = None, align=Qt.AlignRight | Qt.AlignVCenter, mode=Qt.ElideMiddle):
         super().__init__()
         if name:
             self.setObjectName(name)
         self.full = ""
+        self.mode = mode
         self.setAlignment(align)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
@@ -375,8 +376,11 @@ class ElideLabel(QLabel):
         self.full = text
         self._fit()
 
+    def setText(self, text: str):            # a drop-in for QLabel.setText
+        self.set_full(text)
+
     def _fit(self):
-        self.setText(self.fontMetrics().elidedText(self.full, Qt.ElideMiddle, max(self.width() - 2, 20)))
+        QLabel.setText(self, self.fontMetrics().elidedText(self.full, self.mode, max(self.width() - 2, 20)))
         self.setToolTip(self.full if self.text() != self.full else "")
 
     def resizeEvent(self, e):

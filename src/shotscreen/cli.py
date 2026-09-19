@@ -30,6 +30,9 @@ def _parser() -> argparse.ArgumentParser:
                    help="vision (default, on-device) · claude-cli (the claude command, your Claude Code login) "
                         "· claude-api (your Anthropic API key) · gemini-api (your Gemini API key)")
     o.add_argument("--model", help="model for the Claude or Gemini engines (default: the one in Settings)")
+    o.add_argument("-j", "--jobs", type=int,
+                   help="images converted at once (default: the Settings value; automatic is 4, or 8 for the APIs; "
+                        "capped at 8 for Vision and Claude Code, 50 for the APIs)")
     o.add_argument("--claude", action="store_true", help=argparse.SUPPRESS)   # old spelling of --engine claude-api
     o.add_argument("-o", "--out", type=Path, help="folder for the .md files (default: <library>/text/<folder>)")
     return p
@@ -59,7 +62,7 @@ def main(argv: list[str] | None = None) -> int:
 
 def _ocr(cfg, args) -> int:
     from .crop import images_in
-    from .ocr import engine_model, find_claude_cli, image_to_markdown, normalize_engine, write_markdown
+    from .ocr import convert_files, effective_parallel, engine_model, find_claude_cli, normalize_engine, write_markdown
 
     files: list[Path] = []
     for p in args.images:
@@ -80,13 +83,11 @@ def _ocr(cfg, args) -> int:
     print(f"engine: {engine}" + (f" · model: {model}" if engine != "vision" else ""))
     folder_name = files[0].parent.name or "images"
     out_dir = args.out or (cfg.text_dir / folder_name)
-    results = []
-    for i, f in enumerate(files, 1):
-        print(f"[{i}/{len(files)}] {f.name}", flush=True)
-        try:
-            results.append((f, image_to_markdown(f, engine, key, model)))
-        except Exception as exc:
-            print(f"   skipped: {exc}", file=sys.stderr)
+    results, problems = convert_files(
+        files, engine, key, model, out_dir=out_dir, parallel=args.jobs or effective_parallel(cfg, engine),
+        progress=lambda i, n, f: print(f"[{i}/{n}] {f.name}", flush=True))
+    for f, why in problems:
+        print(f"   skipped {f.name}: {why}", file=sys.stderr)
     combined = write_markdown(results, out_dir, folder_name, combined_in=args.out)   # -o: everything in there
     print(f"wrote {len(results)} file(s) to {out_dir}\ncombined: {combined}")
     return 0
