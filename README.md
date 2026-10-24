@@ -112,6 +112,11 @@ and what to **Convert with** (also under Settings → Screenshots to text):
   (Settings → API key, or `ANTHROPIC_API_KEY` in your shell).
 * **Gemini API**: the same through Google, with a Gemini API key
   (Settings → API key, or `GEMINI_API_KEY`). The cheapest cloud option.
+  **Settings → Google service** says which of Google's two services the key
+  is for: **AI Studio** (a key from aistudio.google.com, starts with `AIza`)
+  or **Vertex AI** (a Google Cloud key bound to a service account, starts
+  with `AQ.`, billed to that project). **Automatic** (the default) goes by
+  the key. `GEMINI_BACKEND=aistudio` or `vertex` in your shell wins.
 
 The cloud engines use the model chosen under **Settings → Model**: Opus 5,
 Sonnet 5 or Haiku 4.5 for Claude (Opus by default; Sonnet is plenty for

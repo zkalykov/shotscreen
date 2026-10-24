@@ -35,9 +35,15 @@ REPO = "https://github.com/zkalykov/shotscreen"
 KEYS = {
     "claude_api": dict(title="Anthropic API key", placeholder="sk-ant-…", env="ANTHROPIC_API_KEY",
                        cfg="anthropic_api_key", url="https://console.anthropic.com/settings/keys", who="Anthropic"),
-    "gemini_api": dict(title="Gemini API key", placeholder="AIza…", env="GEMINI_API_KEY",
+    "gemini_api": dict(title="Gemini API key", placeholder="AIza… (AI Studio) or AQ.… (Vertex AI)", env="GEMINI_API_KEY",
                        cfg="gemini_api_key", url="https://aistudio.google.com/apikey", who="Google"),
 }
+GEMINI_BACKEND_OPTIONS = [
+    {"key": "auto", "icon": "bolt", "label": "Automatic", "sub": "By the key: AQ.… is Vertex AI, AIza… is AI Studio"},
+    {"key": "aistudio", "icon": "cloud", "label": "AI Studio", "sub": "The Gemini API, with a key from aistudio.google.com"},
+    {"key": "vertex", "icon": "cloud", "label": "Vertex AI", "sub": "Google Cloud, with a key bound to a service account"},
+]
+VERTEX_KEYS_URL = "https://console.cloud.google.com/apis/credentials"
 
 
 class SettingsPage(Page):
@@ -55,6 +61,7 @@ class SettingsPage(Page):
         g = Group()
         self.engine_row = g.add(Row("bolt", "Convert with", "", on_click=self.engine_sheet))
         self.model_row = g.add(Row("sparkles", "Model", "", on_click=self.model_sheet))
+        self.backend_row = g.add(Row("cloud", "Google service", "", on_click=self.backend_sheet))
         self.key_row = g.add(Row("key", "API key", "", on_click=lambda: self.key_sheet()))
         self.parallel_row = g.add(Row("squares", "At once", "", on_click=self.parallel_sheet))
         self.engine_note = Note("")
@@ -82,6 +89,12 @@ class SettingsPage(Page):
         self.model_row.setVisible(e != "vision")
         self.model_row.set_value(model_label(engine_model(self.cfg, e)) if e != "vision" else "")
         self.key_row.setVisible(e in KEYS)
+        self.backend_row.setVisible(e == "gemini_api")
+        if e == "gemini_api":
+            from .gemini import GEMINI_BACKENDS
+            chosen = (self.cfg.get("gemini_backend") or "auto").lower()
+            name = GEMINI_BACKENDS[self.cfg.gemini_backend]
+            self.backend_row.set_value(f"{name} · automatic" if chosen not in GEMINI_BACKENDS else name)
         if e in KEYS:
             src = self.cfg.gemini_key_source if e == "gemini_api" else self.cfg.api_key_source
             self.key_row.set_value(f"{KEYS[e]['title']} · " + {"env": "from your shell", "saved": "saved", "none": "not set"}[src])
@@ -143,6 +156,15 @@ class SettingsPage(Page):
             self.cfg.set("parallel", int(s.value))
             self.refresh()
 
+    def backend_sheet(self):
+        current = (self.cfg.get("gemini_backend") or "auto").lower()
+        s = ChoiceSheet(self.win, "Google service", GEMINI_BACKEND_OPTIONS, current if current in ("aistudio", "vertex") else "auto",
+                        "Google sells Gemini through two services, each with its own keys and its own bill. "
+                        "A key only works on the service it came from.", width=460)
+        if s.open():
+            self.cfg.set("gemini_backend", s.value)
+            self.refresh()
+
     def model_sheet(self):
         ModelSheet(self.win, self.cfg, self.engine).open()
         self.refresh()
@@ -172,8 +194,9 @@ class SettingsPage(Page):
             self.refresh()
 
         s.add(button("Save", "primary", size="lg", on_click=save))
+        url = VERTEX_KEYS_URL if e == "gemini_api" and self.cfg.gemini_backend == "vertex" else k["url"]
         s.add(button(f"Get a key from {k['who']}…", "ghost", size="lg",
-                     on_click=lambda: subprocess.run(["open", k["url"]], check=False)))
+                     on_click=lambda: subprocess.run(["open", url], check=False)))
         if self.cfg.get(k["cfg"]):
             s.add(button("Remove saved key", "danger", size="lg", on_click=remove))
         s.add(Note(f"Only the \"{ENGINE_NAMES[e]}\" engine uses it. The key is kept in "

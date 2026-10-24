@@ -33,6 +33,7 @@ DEFAULTS = {
     "claude_model": "claude-opus-5",
     "gemini_model": "gemini-3-flash-preview",
     "gemini_api_key": "",
+    "gemini_backend": "auto",     # auto | aistudio | vertex: which Google service the Gemini key is for
     "sidebar_collapsed": False,
     "text_view": "both",          # image | both | text
     "text_edit": False,           # the Markdown pane shows its source, editable
@@ -117,6 +118,18 @@ class Config:
         if self.get("gemini_api_key"):
             return "saved"
         return "none"
+
+    @property
+    def gemini_backend(self) -> str:
+        """Which Google service the Gemini key talks to: "aistudio" (the Gemini
+        API, keys from AI Studio) or "vertex" (Vertex AI, keys bound to a
+        service account). GEMINI_BACKEND from the shell wins; "auto" goes by
+        the key itself: a Vertex key starts with "AQ.", an AI Studio one with
+        "AIza"."""
+        b = (os.environ.get("GEMINI_BACKEND") or self.get("gemini_backend") or "auto").strip().lower()
+        if b in ("aistudio", "vertex"):
+            return b
+        return "vertex" if self.gemini_api_key.startswith("AQ.") else "aistudio"
 
     def key_for(self, engine: str) -> str | None:
         """The API key an engine needs: "" when it needs none, None when it is missing."""
