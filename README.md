@@ -8,17 +8,27 @@ uv tool install git+https://github.com/zkalykov/shotscreen
 shotscreen
 ```
 
-`shotscreen` opens the app and the terminal shows one line: `◌ starting…`,
-then `● ready` in green once the window is up (`● listening for ⌥⌥` when the
-capture listener is on, `○ quit` at the end). If something inside the app
-fails, a red `●` line names it and the full trace goes to
-`~/Library/Logs/shotscreen.log`.
+`shotscreen` opens the app and hands the terminal back: the app runs on its
+own, so you can close the terminal and it keeps going (the capture listener
+too). The terminal shows one line, `◌ starting…`, then `● on` in green once
+the window is up.
+
+```sh
+shotscreen          # turn it on (or show the window if it is already on)
+shotscreen off      # turn it off
+shotscreen status   # on or off
+```
+
+Its output, and the full trace when something inside the app fails, goes to
+`~/Library/Logs/shotscreen.log`. `shotscreen --foreground` runs it inside the
+terminal instead, the old way: closing the terminal quits it.
 
 The app has **Crop**, **Text**, **Capture** and **Settings**, one page each,
 with a sidebar (the button before a page's title, or ⌘\, folds it to
 icons). Closing the window keeps shotscreen in the
 menu bar (the ⌥ icon), so the next `shotscreen`, or a click on the icon,
-shows it at once; Quit is in that menu, or ⌘Q with the window in front.
+shows it at once. `shotscreen off` quits; so does Quit in that menu, or ⌘Q
+with the window in front.
 No install? `uvx --from git+https://github.com/zkalykov/shotscreen shotscreen`.
 
 ## The library
@@ -158,8 +168,8 @@ and installs shotscreen into it; the folder itself is the library.
 ## Develop
 
 ```sh
-uv tool install --force .        # or: pip install -e .
-python -m shotscreen             # from a checkout
+uv tool install --force .           # or: pip install -e .
+python -m shotscreen --foreground   # from a checkout, in this terminal
 ```
 
 `src/shotscreen/`: `crop.py` and `ocr.py` are pure logic (no GUI);

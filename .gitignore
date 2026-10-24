@@ -7,9 +7,9 @@ build/
 *.egg-info/
 
 # your pictures and their outputs live next to the app but never in git
-screenshot pics/
-cropped pics/
-text/
+screenshot pics*/
+cropped pics*/
+/text*/
 
 .DS_Store
 test.py

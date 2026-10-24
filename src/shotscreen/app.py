@@ -2,8 +2,9 @@
 card floating beside it. Pages are built the first time they are opened.
 
 shotscreen stays in the menu bar when its window is closed, so the next
-`shotscreen` (or a click on the menu bar icon) shows it at once; Quit is in
-that menu, or ⌘Q with the window in front."""
+`shotscreen` (or a click on the menu bar icon) shows it at once. It runs on
+its own, without the terminal; `shotscreen off`, Quit in that menu, or ⌘Q
+with the window in front ends it."""
 
 from __future__ import annotations
 
@@ -15,13 +16,10 @@ from PySide6.QtCore import QFileSystemWatcher, QLoggingCategory, Qt, QTimer
 from PySide6.QtGui import QAction, QFont, QIcon, QKeySequence, QShortcut
 from PySide6.QtWidgets import QApplication, QFrame, QMainWindow, QMenu, QStackedWidget, QSystemTrayIcon, QWidget
 
-from . import icons, pieces, term
+from . import icons, instance, pieces, term
 from .config import Config
 from .pieces import Clickable, IconLabel, elide, hbox, label, retheme_all, vbox
 from .theme import build_qss, tokens_for
-
-SOCKET = f"shotscreen-{os.getuid()}"
-
 
 NAV_ICONS = {"crop": "crop", "text": "document", "capture": "camera", "settings": "sliders"}
 SIDE_WIDE, SIDE_NARROW = 260, 64
@@ -305,24 +303,13 @@ class MainWindow(QMainWindow):
             w.stop()
 
 
-def _already_running() -> bool:
-    """Ask a running shotscreen to show its window. True when there was one."""
-    from PySide6.QtNetwork import QLocalSocket
-    sock = QLocalSocket()
-    sock.connectToServer(SOCKET)
-    if not sock.waitForConnected(150):
-        return False
-    sock.write(b"show\n")
-    sock.waitForBytesWritten(150)
-    sock.disconnectFromServer()
-    return True
-
-
 def run(cfg: Config | None = None) -> int:
+    """The app in this process. `shotscreen` starts it in the background (see
+    cli.py); `shotscreen --foreground` runs it here, tied to the terminal."""
     cfg = cfg or Config()
     term.install_excepthook()
     term.status("loading", "starting…", hold=True)
-    if _already_running():
+    if instance.send("show") is not None:
         term.status("ready", "already running · its window is up")
         return 0
     from PySide6.QtNetwork import QLocalServer
@@ -342,16 +329,29 @@ def run(cfg: Config | None = None) -> int:
     QTimer.singleShot(0, lambda: term.status(
         "ready", f"ready · pid {os.getpid()} · close the window to keep it in the menu bar, ⌘Q to quit"))
 
-    QLocalServer.removeServer(SOCKET)            # a stale socket from a crash
+    QLocalServer.removeServer(instance.SOCKET)   # a stale socket from a crash
     server = QLocalServer()
-    server.listen(SOCKET)
+    server.listen(instance.SOCKET)
 
     def on_connection():
         conn = server.nextPendingConnection()
-        if conn:
-            conn.readyRead.connect(lambda: (conn.readAll(), win.show_from_tray()))
-            conn.disconnected.connect(conn.deleteLater)
-        win.show_from_tray()
+        if not conn:
+            return
+
+        def read():
+            for msg in bytes(conn.readAll()).decode(errors="ignore").split():
+                if msg == "show":
+                    win.show_from_tray()
+                elif msg == "ping":
+                    conn.write(f"{os.getpid()}\n".encode())
+                    conn.flush()
+                elif msg == "quit":
+                    QTimer.singleShot(0, app.quit)
+
+        conn.readyRead.connect(read)
+        conn.disconnected.connect(conn.deleteLater)
+        if conn.bytesAvailable():
+            read()
 
     server.newConnection.connect(on_connection)
     app.aboutToQuit.connect(win.shutdown)

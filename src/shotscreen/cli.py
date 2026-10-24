@@ -1,6 +1,10 @@
 """`shotscreen` entry point.
 
-    shotscreen                 open the app (Crop, Text, Capture, Settings)
+    shotscreen                 open the app (Crop, Text, Capture, Settings); it keeps
+                               running when the terminal closes
+    shotscreen on              the same
+    shotscreen off             quit it
+    shotscreen status          on or off
     shotscreen listen          Option double-tap capture, no window, Ctrl+C to quit
     shotscreen ocr IMG...      write Markdown for images from the terminal
 """
@@ -8,7 +12,11 @@
 from __future__ import annotations
 
 import argparse
+import os
+import signal
+import subprocess
 import sys
+import time
 from pathlib import Path
 
 from . import __version__
@@ -22,7 +30,12 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--version", action="version", version=f"shotscreen {__version__}")
     p.add_argument("--library", metavar="DIR",
                    help="use DIR as the library for this run (screenshot pics/, cropped pics/, text/)")
+    p.add_argument("--foreground", action="store_true",
+                   help="run the app in this terminal; closing the terminal quits it")
     sub = p.add_subparsers(dest="cmd")
+    sub.add_parser("on", help="open the app in the background (the same as plain shotscreen)")
+    sub.add_parser("off", help="quit the app running in the background")
+    sub.add_parser("status", help="say whether the app is running")
     sub.add_parser("listen", help="capture on Option double-tap without opening a window")
     o = sub.add_parser("ocr", help="turn screenshots into Markdown")
     o.add_argument("images", nargs="+", type=Path, help="image files or a folder of them")
@@ -56,8 +69,90 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "ocr":
         return _ocr(cfg, args)
 
-    from .app import run
-    return run(cfg)
+    if args.cmd == "off":
+        return _off()
+
+    if args.cmd == "status":
+        return _status()
+
+    if args.foreground:
+        from .app import run
+        return run(cfg)
+    return _on(args)
+
+
+def _on(args) -> int:
+    """Start the app as its own process, out of this terminal's session, so
+    closing the terminal leaves it running. Its output goes to the log."""
+    from . import instance, term
+
+    if instance.send("show") is not None:
+        term.status("ready", "already on · its window is up · `shotscreen off` to quit")
+        return 0
+    term.status("loading", "starting…", hold=True)
+    cmd = [sys.executable, "-m", "shotscreen", "--foreground"]
+    if args.library:
+        cmd += ["--library", str(Path(args.library).expanduser().resolve())]
+    term.LOG.parent.mkdir(parents=True, exist_ok=True)
+    with term.LOG.open("a") as log:
+        proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+                                start_new_session=True)
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        if proc.poll() is not None:
+            term.status("error", f"it stopped while starting · details in {term.LOG}")
+            return 1
+        if instance.send("ping"):
+            term.status("ready", f"on · pid {proc.pid} · runs without this terminal · `shotscreen off` to quit")
+            return 0
+        time.sleep(0.2)
+    term.status("error", f"still starting after 30 s (pid {proc.pid}) · see {term.LOG}")
+    return 1
+
+
+def _off() -> int:
+    from . import instance, term
+
+    pid = instance.send("ping")
+    if pid is None:
+        term.status("off", "already off")
+        return 0
+    instance.send("quit")
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        if not _alive(pid) or (not pid and instance.send("ping") is None):
+            term.status("off", "off")
+            return 0
+        time.sleep(0.1)
+    if pid.isdigit():                       # it did not answer quit: end it
+        os.kill(int(pid), signal.SIGTERM)
+        term.status("off", f"off (pid {pid} ended)")
+        return 0
+    term.status("error", "it did not quit · try Quit in the menu bar icon")
+    return 1
+
+
+def _alive(pid: str) -> bool:
+    if not pid.isdigit():
+        return True                         # no pid to check; the socket decides
+    try:
+        os.kill(int(pid), 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        pass
+    return True
+
+
+def _status() -> int:
+    from . import instance, term
+
+    pid = instance.send("ping")
+    if pid is None:
+        term.status("off", "off · `shotscreen` to start it")
+        return 1
+    term.status("ready", "on" + (f" · pid {pid}" if pid else "") + " · `shotscreen off` to quit")
+    return 0
 
 
 def _ocr(cfg, args) -> int:
