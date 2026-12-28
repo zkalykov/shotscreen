@@ -1,4 +1,4 @@
-"""Capture: the Option double-tap listener, running inside the app, and
+"""Capture: the key listener (Option double-tap or F3), running inside the app, and
 what it captured today."""
 
 from __future__ import annotations
@@ -7,7 +7,7 @@ import subprocess
 from datetime import date, datetime
 from pathlib import Path
 
-from PySide6.QtCore import QThread, QTimer
+from PySide6.QtCore import QThread, QTimer, Signal
 from PySide6.QtWidgets import QWidget
 
 
@@ -21,7 +21,7 @@ class _Warm(QThread):
             pass
 
 from . import term
-from .capture import PERMISSION_STEPS, PERMISSION_URL, Listener
+from .capture import Listener, permission_for
 from .crop import images_in, list_folders
 from .pieces import Card, Empty, Group, Hero, Page, Row, Sheet, button, hbox, label, vbox
 from .sheets import ChoiceSheet, OutputSheet, home_path, reveal
@@ -31,14 +31,26 @@ SPEEDS = [
     {"key": 0.4, "icon": "clock", "label": "Normal", "sub": "0.40 s between the two taps"},
     {"key": 0.6, "icon": "clock", "label": "Relaxed", "sub": "0.60 s between the two taps"},
 ]
+KEYS = [
+    {"key": "option", "icon": "option", "label": "Double-tap ⌥ Option",
+     "sub": "Two quick taps. Other apps and websites still see the key."},
+    {"key": "f3", "icon": "camera", "label": "F3",
+     "sub": "One press. While listening, F3 doesn't open Mission Control or reach other apps. Needs Accessibility."},
+]
 SHOWN = 8     # the latest captures listed; the rest are a click away in the Finder
 
 
 class CapturePage(Page):
+    # the F3 listener reports from a worker thread; signals bring it to this one
+    captured = Signal(object)
+    capture_failed = Signal(str)
+
     def __init__(self, win):
         super().__init__("Capture")
         self.win, self.cfg = win, win.cfg
         self.listener: Listener | None = None
+        self.captured.connect(self.on_capture)
+        self.capture_failed.connect(self.on_error)
 
         self.toggle = self.add_action(button("Start listening", "primary", icon="play", on_click=self.toggle_listen))
 
@@ -46,9 +58,10 @@ class CapturePage(Page):
         self.col.addWidget(self.hero)
 
         g = Group()
+        self.key_row = g.add(Row("option", "Capture key", "", on_click=self.choose_key))
         self.speed_row = g.add(Row("clock", "Double-tap speed", "", on_click=self.choose_speed))
         self.dir_row = g.add(Row("folder", "Saves to", "", on_click=self.show_dir))
-        g.add(Row("info", "Input Monitoring permission", "System Settings", on_click=self.open_permission, external=True))
+        g.add(Row("info", "Keyboard permission", "System Settings", on_click=self.open_permission, external=True))
         self.col.addWidget(g)
 
         # what was captured: a header line, then the latest shots as a list
@@ -68,7 +81,7 @@ class CapturePage(Page):
         self.list = Group()
         rl.addWidget(self.list)
         self.empty = Empty("camera", "Nothing captured yet",
-                           "Start listening, then double-tap the Option key anywhere.", pad=(0, 24, 0, 8))
+                           "Start listening, then use the capture key anywhere.", pad=(0, 24, 0, 8))
         rl.addWidget(self.empty)
         self.col.addWidget(self.recent)
         self.shown: list[Path] = []
@@ -95,27 +108,33 @@ class CapturePage(Page):
     def _start_listener(self):
         self._warm.wait(3000)                  # Quartz, if it is still loading
         self.listener = Listener(self.cfg.screenshots_dir, float(self.cfg.get("double_tap_seconds")),
-                                 on_capture=self.on_capture, on_error=self.on_error)
+                                 on_capture=self.captured.emit, on_error=self.capture_failed.emit,
+                                 key=self.key)
         ok = self.listener.start()             # the main thread's run loop is Qt's
         self.toggle.set_busy(False)
         if not ok:
             self.listener = None
-            term.status("error", "macOS refused the keyboard listener · allow Input Monitoring, then try again")
+            term.status("error", f"macOS refused the keyboard listener · allow {permission_for(self.key)[0]}, then try again")
             self.refresh()
             self.permission_sheet()
             return
-        term.status("ready", f"listening for ⌥⌥ · saving to {home_path(self.cfg.screenshots_dir)}/<today>")
+        term.status("ready", f"listening for {'F3' if self.key == 'f3' else '⌥⌥'} · saving to {home_path(self.cfg.screenshots_dir)}/<today>")
         self.refresh()
 
+    @property
+    def key(self) -> str:
+        return "f3" if self.cfg.get("capture_key") == "f3" else "option"
+
     def permission_sheet(self):
+        name, _, steps = permission_for(self.key)
         s = Sheet(self.win, "Permission needed")
-        s.add(Card("info", "macOS blocked the keyboard listener", PERMISSION_STEPS))
-        s.add(button("Open Input Monitoring settings", "primary", size="lg",
+        s.add(Card("info", "macOS blocked the keyboard listener", steps))
+        s.add(button(f"Open {name} settings", "primary", size="lg",
                      on_click=lambda: (self.open_permission(), s.accept())))
         s.open()
 
     def open_permission(self):
-        subprocess.run(["open", PERMISSION_URL], check=False)
+        subprocess.run(["open", permission_for(self.key)[1]], check=False)
 
     def on_capture(self, path: Path):
         term.status("ready", f"saved {path.name}")
@@ -128,6 +147,18 @@ class CapturePage(Page):
         self.set_count(msg)
 
     # --- rows ---------------------------------------------------------------------
+    def choose_key(self):
+        s = ChoiceSheet(self.win, "Capture key", KEYS, self.key)
+        if s.open() and s.value != self.key:
+            was_on = bool(self.listener and self.listener.running)
+            if was_on:
+                self.listener.stop()
+                self.listener = None
+            self.cfg.set("capture_key", s.value)
+            self.refresh()
+            if was_on:
+                self.toggle_listen()           # listen again, for the new key
+
     def choose_speed(self):
         cur = float(self.cfg.get("double_tap_seconds"))
         s = ChoiceSheet(self.win, "Double-tap speed", SPEEDS, min((o["key"] for o in SPEEDS), key=lambda k: abs(k - cur)))
@@ -162,7 +193,11 @@ class CapturePage(Page):
         self.toggle.set_icon("stop" if on else "play")
         self.toggle.style().unpolish(self.toggle)
         self.toggle.style().polish(self.toggle)
-        self.hero.sub.setText(("Listening. " if on else "") + "Two quick taps take a full-screen shot into\n"
+        f3 = self.key == "f3"
+        self.hero.title.setText("Press F3" if f3 else "Double-tap ⌥ Option")
+        self.key_row.set_value("F3" if f3 else "⌥ Option, twice")
+        self.speed_row.setVisible(not f3)
+        self.hero.sub.setText(("Listening. " if on else "") + ("One press takes" if f3 else "Two quick taps take") + " a full-screen shot into\n"
                               + f"{home_path(self.cfg.screenshots_dir)}/<today>")
         self.speed_row.set_value(f"{float(self.cfg.get('double_tap_seconds')):.2f} s")
         self.dir_row.set_value(home_path(self.cfg.screenshots_dir))

@@ -24,6 +24,7 @@ IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".tiff", ".tif", ".heic"}
 
 DEFAULTS = {
     "library": str(Path.home() / "Pictures" / "shotscreen"),
+    "capture_key": "option",      # option (double-tap) | f3 (one press, kept from other apps)
     "double_tap_seconds": 0.40,
     "theme": "dark",              # light | dark | system
     "crop_mode": "same",          # same | manual

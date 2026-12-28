@@ -5,7 +5,7 @@
     shotscreen on              the same
     shotscreen off             quit it
     shotscreen status          on or off
-    shotscreen listen          Option double-tap capture, no window, Ctrl+C to quit
+    shotscreen listen          capture on the chosen key, no window, Ctrl+C to quit
     shotscreen ocr IMG...      write Markdown for images from the terminal
 """
 
@@ -25,7 +25,7 @@ from . import __version__
 def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="shotscreen",
-        description="Double-tap Option to screenshot, batch-crop the shots, turn them into Markdown.",
+        description="Double-tap Option (or press F3) to screenshot, batch-crop the shots, turn them into Markdown.",
     )
     p.add_argument("--version", action="version", version=f"shotscreen {__version__}")
     p.add_argument("--library", metavar="DIR",
@@ -36,7 +36,9 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_parser("on", help="open the app in the background (the same as plain shotscreen)")
     sub.add_parser("off", help="quit the app running in the background")
     sub.add_parser("status", help="say whether the app is running")
-    sub.add_parser("listen", help="capture on Option double-tap without opening a window")
+    sub.add_parser("listen", help="capture without opening a window")
+    sub.choices["listen"].add_argument("--key", choices=["option", "f3"],
+                                       help="option (double-tap) or f3 (default: the one on the Capture page)")
     o = sub.add_parser("ocr", help="turn screenshots into Markdown")
     o.add_argument("images", nargs="+", type=Path, help="image files or a folder of them")
     o.add_argument("--engine", choices=["vision", "claude-cli", "claude-api", "gemini-api"],
@@ -64,7 +66,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "listen":
         from .capture import run_headless
-        return run_headless(cfg.screenshots_dir, float(cfg.get("double_tap_seconds")))
+        return run_headless(cfg.screenshots_dir, float(cfg.get("double_tap_seconds")),
+                            args.key or cfg.get("capture_key"))
 
     if args.cmd == "ocr":
         return _ocr(cfg, args)

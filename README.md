@@ -1,6 +1,6 @@
 # shotscreen
 
-Double-tap the **Option (⌥)** key to take a screenshot. Batch-crop the shots.
+Double-tap the **Option (⌥)** key, or press **F3**, to take a screenshot. Batch-crop the shots.
 Turn them into Markdown. macOS only.
 
 ```sh
@@ -151,13 +151,21 @@ Headless, no window:
 
 ```sh
 shotscreen listen
+shotscreen listen --key f3
 ```
+
+**Capture key** picks what takes the shot: a double-tap of Option (the
+default) or one press of F3. While shotscreen listens for F3 it keeps the key
+to itself: Mission Control doesn't open and the app in front never gets the
+press. With ⌘, ⌃, ⌥ or ⇧ held, F3 does what it always did. Option is only
+watched, so other apps still see it.
 
 ### One-time permission
 
 macOS won't let a program watch the keyboard until you allow it:
 
-1. **System Settings → Privacy & Security → Input Monitoring**
+1. **System Settings → Privacy & Security → Input Monitoring** (for F3:
+   **Accessibility**)
 2. Turn on the app you launched shotscreen from (Terminal, iTerm, VS Code…).
 3. Quit that app completely and start shotscreen again.
 
